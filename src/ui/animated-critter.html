@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<title>Atelier — Live Critters</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
+<style>
+  html, body { margin: 0; padding: 0; background: oklch(0.16 0.012 260); min-height: 100vh; }
+  * { box-sizing: border-box; }
+  body { font-family: "Inter", system-ui, sans-serif; color: oklch(0.92 0.01 260); }
+  @keyframes float { 0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)} }
+  @keyframes fadeUp { 0%{opacity:0;transform:translateY(6px)}100%{opacity:1;transform:translateY(0)} }
+  ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: oklch(0.30 0.01 260); border-radius: 99px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="web-bridge.js"></script>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" crossorigin="anonymous"></script>
+<script src="i18n.js"></script>
+<script src="critter-animation.js"></script>
+
+<script type="text/babel">
+
+// ── Pixel Critter Renderer ──────────────────────────────────
+function PixelCritter({ grid, color = '#D97757', ink = '#2A1A10', size = 80 }) {
+  const cell = size / 12;
+  const cells = [];
+  (grid || []).forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const ch = row[x];
+      if (ch === 'B') cells.push(<rect key={`${x}-${y}`} x={x*cell} y={y*cell} width={cell+0.5} height={cell+0.5} fill={color} />);
+      else if (ch === 'E') cells.push(<rect key={`${x}-${y}`} x={x*cell} y={y*cell} width={cell+0.5} height={cell+0.5} fill={ink} />);
+      else if (ch === 'T') cells.push(<rect key={`${x}-${y}`} x={x*cell} y={y*cell} width={cell+0.5} height={cell+0.5} fill="#F4C8B0" />);
+    }
+  });
+  return <svg width={size} height={size*11/12} viewBox={`0 0 ${size} ${size*11/12}`} shapeRendering="crispEdges">{cells}</svg>;
+}
+
+// ── Generate color from session/project name ────────────────
+function hueFromStr(s) { let h=0; for(let i=0;i<s.length;i++) h=((h<<5)-h+s.charCodeAt(i))|0; return Math.abs(h)%360; }
+function sessionColor(id) {
+  const hue = hueFromStr(id);
+  return { color: `oklch(0.65 0.15 ${hue})`, ink: `oklch(0.30 0.12 ${hue})`, bg: `oklch(0.22 0.04 ${hue})`, border: `oklch(0.30 0.06 ${hue})` };
+}
+
+// ── Single Critter Card ─────────────────────────────────────
+function CritterCard({ session }) {
+  const [animState, setAnimState] = React.useState('idle');
+  const [frameIdx, setFrameIdx] = React.useState(0);
+  const [lastActivity, setLastActivity] = React.useState('');
+  const [logs, setLogs] = React.useState([]);
+  const idleTimer = React.useRef(null);
+
+  const sc = sessionColor(session.id);
+  const projectName = session.project.split('/').filter(Boolean).pop() || session.project;
+
+  // Listen for activity on this session
+  React.useEffect(() => {
+    if (!window.atelier) return;
+    const u = window.atelier.onClaudeActivity((d) => {
+      if (d.sessionId !== session.id) return;
+      const toolMap = { bash:'tool', read:'reading', edit:'coding', write:'coding', grep:'reading', glob:'reading' };
+      const anim = toolMap[d.kind] || (d.kind === 'user' ? 'thinking' : d.kind === 'stream' ? 'stream' : 'coding');
+      setAnimState(anim);
+      setLastActivity(d.text || d.kind);
+      setLogs(prev => [...prev, { t: new Date().toTimeString().slice(0,5), kind: d.kind, text: d.text }].slice(-5));
+      clearTimeout(idleTimer.current);
+      idleTimer.current = setTimeout(() => setAnimState('idle'), 5000);
+    });
+    return u;
+  }, [session.id]);
+
+  // Frame loop
+  React.useEffect(() => {
+    const frames = CRITTER_FRAMES[animState] || CRITTER_FRAMES.idle;
+    const idx = frameIdx % frames.length;
+    const timer = setTimeout(() => setFrameIdx(p => p + 1), frames[idx].dur);
+    return () => clearTimeout(timer);
+  }, [animState, frameIdx]);
+
+  const frames = CRITTER_FRAMES[animState] || CRITTER_FRAMES.idle;
+  const currentFrame = frames[frameIdx % frames.length];
+
+  const stateIcons = { idle:'💤', thinking:'🧠', coding:'⌨️', reading:'📖', tool:'🔧', error:'❌', done:'✅', stream:'💬' };
+
+  return (
+    <div style={{
+      background: sc.bg, border: `1px solid ${sc.border}`, borderRadius: 16,
+      padding: 16, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10,
+      minWidth: 180, transition: 'border-color 300ms',
+      borderColor: animState !== 'idle' ? sc.color : sc.border,
+    }}>
+      {/* Project name */}
+      <div style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: 11, fontWeight: 700, color: sc.color, letterSpacing: 0.5, textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
+        {projectName}
+      </div>
+
+      {/* Critter */}
+      <div style={{
+        animation: animState === 'idle' ? 'float 3s ease-in-out infinite' : 'none',
+        filter: animState === 'error' ? `drop-shadow(0 0 8px oklch(0.55 0.20 25))` : `drop-shadow(0 4px 12px oklch(0.08 0.01 260 / 0.5))`,
+        transition: 'filter 300ms',
+      }}>
+        <PixelCritter grid={currentFrame.grid} color={sc.color} ink={sc.ink} size={80} />
+      </div>
+
+      {/* State */}
+      <div style={{ fontSize: 12, fontWeight: 600, color: 'oklch(0.80 0.01 260)' }}>
+        {stateIcons[animState] || '💤'} {animState}
+      </div>
+
+      {/* Last activity */}
+      {lastActivity && (
+        <div style={{
+          fontSize: 10, color: 'oklch(0.60 0.02 260)', fontFamily: '"JetBrains Mono", monospace',
+          textAlign: 'center', lineHeight: 1.4, maxWidth: '100%',
+          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        }}>
+          {lastActivity}
+        </div>
+      )}
+
+      {/* Mini log */}
+      <div style={{ width: '100%', fontSize: 9, fontFamily: '"JetBrains Mono", monospace', color: 'oklch(0.50 0.02 260)', lineHeight: 1.5 }}>
+        {logs.map((l, i) => (
+          <div key={i} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', animation: 'fadeUp 200ms' }}>
+            <span style={{ color: 'oklch(0.40 0.02 260)' }}>{l.t}</span> {l.text}
+          </div>
+        ))}
+      </div>
+
+      {/* Session ID */}
+      <div style={{ fontSize: 9, color: 'oklch(0.35 0.02 260)', fontFamily: '"JetBrains Mono", monospace' }}>
+        {session.id.slice(0, 8)}...
+      </div>
+    </div>
+  );
+}
+
+// ── Main View ───────────────────────────────────────────────
+function LiveCritters() {
+  const [sessions, setSessions] = React.useState({ procs: [], sessions: [] });
+
+  React.useEffect(() => {
+    if (!window.atelier) return;
+    function poll() { window.atelier.getLiveSessions().then(setSessions); }
+    poll();
+    const id = setInterval(poll, 5000);
+    return () => clearInterval(id);
+  }, []);
+
+  const activeCount = sessions.procs.length;
+  const sessionList = sessions.sessions || [];
+
+  return (
+    <div style={{ minHeight: '100vh', padding: '24px 32px' }}>
+      {/* Header */}
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 16, marginBottom: 24 }}>
+        <div style={{ fontFamily: '"Instrument Serif", Georgia, serif', fontSize: 32, color: 'oklch(0.95 0.01 85)' }}>
+          Atelier<span style={{ color: 'oklch(0.64 0.17 340)' }}>.</span> Live
+        </div>
+        <div style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: 12, color: 'oklch(0.50 0.02 260)' }}>
+          <span style={{ color: 'oklch(0.70 0.15 145)' }}>●</span> {activeCount} process{activeCount !== 1 ? 'es' : ''} · {sessionList.length} session{sessionList.length !== 1 ? 's' : ''}
+        </div>
+      </div>
+
+      {/* Critter grid */}
+      {sessionList.length === 0 ? (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 80, gap: 16 }}>
+          <PixelCritter grid={CRITTER_FRAMES.idle[0].grid} color="oklch(0.40 0.05 260)" ink="oklch(0.25 0.03 260)" size={100} />
+          <div style={{ fontSize: 16, color: 'oklch(0.50 0.02 260)' }}>No active Claude Code sessions</div>
+          <div style={{ fontSize: 12, color: 'oklch(0.40 0.02 260)', fontFamily: '"JetBrains Mono", monospace' }}>Start a claude session in your terminal</div>
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 16 }}>
+          {sessionList.filter(s => s.active).map(s => <CritterCard key={s.id} session={s} />)}
+          {sessionList.filter(s => !s.active).length > 0 && (
+            <div style={{ gridColumn: '1 / -1', fontSize: 11, color: 'oklch(0.40 0.02 260)', fontFamily: '"JetBrains Mono", monospace', padding: '8px 0', borderTop: '1px solid oklch(0.25 0.01 260)', marginTop: 8 }}>
+              {sessionList.filter(s => !s.active).length} idle session{sessionList.filter(s => !s.active).length > 1 ? 's' : ''}
+            </div>
+          )}
+          {sessionList.filter(s => !s.active).map(s => <CritterCard key={s.id} session={s} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<LiveCritters />);
+</script>
+</body>
+</html>

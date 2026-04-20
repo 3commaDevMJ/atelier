@@ -1,0 +1,933 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<title>Atelier — Agent Studio</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  html, body { margin: 0; padding: 0; background: oklch(0.975 0.012 80); }
+  * { box-sizing: border-box; }
+  body { font-family: "Inter", system-ui, sans-serif; color: oklch(0.22 0.015 260); }
+  @keyframes shimmer { 0%{transform:translateX(-100%)}100%{transform:translateX(400%)} }
+  @keyframes dotPulse { 0%{transform:scale(0.8);opacity:0.7}70%{transform:scale(2.2);opacity:0}100%{transform:scale(2.2);opacity:0} }
+  @keyframes softPulse { 0%,100%{opacity:1}50%{opacity:0.55} }
+  @keyframes gradientShift { 0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%} }
+  @keyframes fadeUp { 0%{opacity:0;transform:translateY(3px)}100%{opacity:1;transform:translateY(0)} }
+  ::selection { background: oklch(0.85 0.15 85); color: #000; }
+  /* Markdown rendered content */
+  .md-content { font-size: 13px; line-height: 1.65; color: oklch(0.22 0.015 260); }
+  .md-content p { margin: 0 0 8px; }
+  .md-content p:last-child { margin-bottom: 0; }
+  .md-content h1,.md-content h2,.md-content h3,.md-content h4 { margin: 12px 0 6px; font-weight: 700; line-height: 1.3; }
+  .md-content h1 { font-size: 18px; } .md-content h2 { font-size: 16px; } .md-content h3 { font-size: 14px; }
+  .md-content ul,.md-content ol { margin: 4px 0 8px; padding-left: 20px; }
+  .md-content li { margin-bottom: 3px; }
+  .md-content code { font-family: "JetBrains Mono", monospace; font-size: 11.5px; background: oklch(0.94 0.005 260); padding: 1px 5px; border-radius: 4px; }
+  .md-content pre { background: oklch(0.18 0.012 260); color: oklch(0.90 0.01 260); padding: 10px 12px; border-radius: 8px; overflow-x: auto; margin: 8px 0; }
+  .md-content pre code { background: none; padding: 0; color: inherit; font-size: 11px; }
+  .md-content blockquote { margin: 8px 0; padding: 6px 12px; border-left: 3px solid oklch(0.80 0.02 260); color: oklch(0.40 0.01 260); }
+  .md-content table { border-collapse: collapse; margin: 8px 0; font-size: 12px; width: 100%; }
+  .md-content th,.md-content td { border: 1px solid oklch(0.88 0.01 85); padding: 5px 8px; text-align: left; }
+  .md-content th { background: oklch(0.96 0.005 85); font-weight: 600; }
+  .md-content strong { font-weight: 700; }
+  .md-content a { color: oklch(0.50 0.15 235); text-decoration: none; }
+  .md-content hr { border: none; border-top: 1px solid oklch(0.88 0.01 85); margin: 10px 0; }
+  .drag-region { -webkit-app-region: drag; }
+  .drag-region button,.drag-region input,.drag-region a,.drag-region textarea,.drag-region select { -webkit-app-region: no-drag; }
+  input::placeholder, textarea::placeholder { color: oklch(0.60 0.01 260); opacity: 0.7; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: oklch(0.85 0.01 80); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="web-bridge.js"></script>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/marked@15.0.7/marked.min.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/dompurify@3.2.5/dist/purify.min.js" crossorigin="anonymous"></script>
+<script src="i18n.js"></script>
+
+<script type="text/babel">
+// Use function call instead of const — ensures it checks at call time, not load time
+function hasBackend() { return !!window.atelier; }
+
+// ── Personas (visual config — always available) ─────────────
+// Generate consistent color from string (for installed agents without preset colors)
+function hueFromString(s) {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+  return Math.abs(h) % 360;
+}
+function makePersonaColors(hue) {
+  return {
+    color: `oklch(0.55 0.15 ${hue})`, bg: `oklch(0.95 0.04 ${hue})`,
+    soft: `oklch(0.88 0.08 ${hue})`, ink: `oklch(0.32 0.12 ${hue})`,
+  };
+}
+
+// Default pixel grids for variety
+const PIXEL_GRIDS = [
+  ['............','..BBBBBBBB..','..BBBBBBBB..','.BBEBBBBEBB.','.BBEBBBBEBB.','.BBBBBBBBBB.','..BBBBBBBB..','..B.BBBB.B..','..B.BBBB.B..','..B......B..','............'],
+  ['............','....BBBB....','..BBBBBBBB..','.BBBBEEBBB..','.BBBBEEBBB..','.BBBBBBBBBB.','..BBBBBBBB..','...BB..BB...','..BBB..BBB..','..BB....BB..','............'],
+  ['............','..BBBBBBBB..','..BBBBBBBB..','.BBEBBBBBEB.','.BBEBBBBBEB.','.BBBBBBBBBB.','.BBBBBBBBBB.','..BBBBBBBB..','..BB....BB..','..BB....BB..','............'],
+  ['............','...BBBBBB...','..BBBBBBBB..','.BBEBBBBEBB.','.BBEBBBBEBB.','.BBBBBBBBBB.','.BBBBBBBBBB.','..B.BBBB.B..','..B......B..','............','............'],
+  ['............','..BBBBBBBB..','..BBBBBBBB..','.BBBEBBEBBB.','.BBBEBBEBBB.','.BBBBBBBBBB.','..BBBBBBBB..','..BB.BB.BB..','..BB.BB.BB..','............','............'],
+];
+
+// Build PERSONAS dynamically — starts with master, then loads templates + registered agents
+const PERSONAS = {
+  master: { key:'master', name:'Master', emoji:'✦', color:'oklch(0.55 0.14 55)', bg:'oklch(0.96 0.03 55)', soft:'oklch(0.88 0.07 55)', ink:'oklch(0.30 0.12 55)' },
+};
+
+// Register a persona (from template, installed agent, or custom)
+function registerPersona(id, opts) {
+  if (PERSONAS[id]) return; // don't overwrite
+  const hue = opts.hue || hueFromString(id);
+  const colors = opts.color ? { color:opts.color, bg:opts.bg||`oklch(0.95 0.04 ${hue})`, soft:opts.soft||`oklch(0.88 0.08 ${hue})`, ink:opts.ink||`oklch(0.32 0.12 ${hue})` } : makePersonaColors(hue);
+  PERSONAS[id] = {
+    key: id, name: opts.name || id,
+    ...colors,
+    pixelGrid: opts.pixelGrid || PIXEL_GRIDS[Math.abs(hueFromString(id)) % PIXEL_GRIDS.length],
+  };
+}
+
+// Pre-register the 10 preset templates
+[
+  { id:'polyglot-dev', name:'Polyglot Dev', color:'oklch(0.55 0.17 235)', ink:'oklch(0.32 0.12 235)', pixelGrid:PIXEL_GRIDS[0] },
+  { id:'polyglot', name:'Polyglot Dev', color:'oklch(0.55 0.17 235)', ink:'oklch(0.32 0.12 235)', pixelGrid:PIXEL_GRIDS[0] },
+  { id:'ui-ux-designer', name:'UI/UX Designer', color:'oklch(0.64 0.17 340)', ink:'oklch(0.35 0.13 340)', pixelGrid:PIXEL_GRIDS[1] },
+  { id:'designer', name:'UI/UX Designer', color:'oklch(0.64 0.17 340)', ink:'oklch(0.35 0.13 340)', pixelGrid:PIXEL_GRIDS[1] },
+  { id:'labor-consultant', name:'Labor Consultant', color:'oklch(0.60 0.15 65)', ink:'oklch(0.38 0.11 60)', pixelGrid:PIXEL_GRIDS[2] },
+  { id:'labor', name:'Labor Consultant', color:'oklch(0.60 0.15 65)', ink:'oklch(0.38 0.11 60)', pixelGrid:PIXEL_GRIDS[2] },
+  { id:'code-reviewer', name:'Code Reviewer', color:'oklch(0.58 0.15 145)', ink:'oklch(0.30 0.12 145)', pixelGrid:PIXEL_GRIDS[3] },
+  { id:'tdd-guide', name:'TDD Guide', color:'oklch(0.55 0.17 180)', ink:'oklch(0.30 0.12 180)', pixelGrid:PIXEL_GRIDS[4] },
+  { id:'security-analyst', name:'Security Analyst', color:'oklch(0.55 0.18 25)', ink:'oklch(0.30 0.14 25)', pixelGrid:PIXEL_GRIDS[0] },
+  { id:'db-specialist', name:'DB Specialist', color:'oklch(0.55 0.15 290)', ink:'oklch(0.30 0.12 290)', pixelGrid:PIXEL_GRIDS[2] },
+  { id:'devops-engineer', name:'DevOps Engineer', color:'oklch(0.58 0.14 200)', ink:'oklch(0.32 0.10 200)', pixelGrid:PIXEL_GRIDS[3] },
+  { id:'tech-writer', name:'Tech Writer', color:'oklch(0.58 0.12 50)', ink:'oklch(0.35 0.10 50)', pixelGrid:PIXEL_GRIDS[4] },
+  { id:'performance-optimizer', name:'Performance Optimizer', color:'oklch(0.60 0.16 100)', ink:'oklch(0.33 0.12 100)', pixelGrid:PIXEL_GRIDS[1] },
+  { id:'skill-runner', name:'Skill', color:'oklch(0.55 0.14 260)', ink:'oklch(0.30 0.10 260)', pixelGrid:PIXEL_GRIDS[4] },
+].forEach(p => registerPersona(p.id, p));
+
+// Auto-register installed agents when they appear (called from useAgents)
+function ensurePersona(id, name) {
+  if (!PERSONAS[id]) registerPersona(id, { name: name || id });
+}
+
+const STATUS_META = {
+  working: { label:'WORKING', color:'oklch(0.65 0.17 145)', dot:true },
+  waiting: { label:'WAITING', color:'oklch(0.70 0.12 80)', dot:true },
+  paused:  { label:'PAUSED',  color:'oklch(0.55 0.02 250)', dot:false },
+  error:   { label:'ERROR',   color:'oklch(0.58 0.20 25)', dot:true },
+  done:    { label:'DONE',    color:'oklch(0.50 0.04 250)', dot:false },
+  queued:  { label:'QUEUED',  color:'oklch(0.60 0.02 250)', dot:false },
+  idle:    { label:'IDLE',    color:'oklch(0.60 0.02 250)', dot:false },
+};
+
+// ── Real data hooks ─────────────────────────────────────────
+function useAgents() {
+  const [agents, setAgents] = React.useState([]);
+  const [ready, setReady] = React.useState(false);
+
+  React.useEffect(() => {
+    // Wait for backend to be available (web-bridge may still be connecting)
+    function tryLoad() {
+      if (!window.atelier) { setTimeout(tryLoad, 100); return; }
+      setReady(true);
+      window.atelier.getAgents().then(setAgents);
+    }
+    tryLoad();
+  }, []);
+
+  React.useEffect(() => {
+    if (!ready || !window.atelier) return;
+    const u1 = window.atelier.onAgentStatus(({ agentId, status, name, personaId, task }) => {
+      setAgents(prev => {
+        if (prev.find(a => a.id === agentId)) return prev.map(a => a.id === agentId ? { ...a, status } : a);
+        return [{ id: agentId, persona_id: personaId, name, status, task, tokens:0, cost:0, progress:0, cwd:'', model:'' }, ...prev];
+      });
+    });
+    const u2 = window.atelier.onAgentResult(({ agentId, cost, tokens }) => {
+      setAgents(prev => prev.map(a => a.id === agentId ? { ...a, cost, tokens, progress:1, status:'done' } : a));
+    });
+    return () => { u1(); u2(); };
+  }, [ready]);
+
+  const refresh = () => window.atelier && window.atelier.getAgents().then(setAgents);
+  return { agents, refresh };
+}
+
+function useAgentLogs(agentId) {
+  const [logs, setLogs] = React.useState([]);
+  React.useEffect(() => {
+    if (!hasBackend()) return;
+    window.atelier.getLogs(agentId, 30).then(dl => setLogs(dl.map(l => ({ t:(l.created_at||'').slice(11,19), kind:l.kind, text:l.text })).reverse()));
+    const u = window.atelier.onAgentLog(d => {
+      if (d.agentId === agentId) setLogs(p => [...p, { kind:d.kind, text:d.text, t:new Date().toTimeString().slice(0,8) }].slice(-30));
+    });
+    return u;
+  }, [agentId]);
+  return logs;
+}
+
+function useMessages(agentId) {
+  const [messages, setMessages] = React.useState([]);
+  React.useEffect(() => {
+    if (!hasBackend()) return;
+    window.atelier.getMessages(agentId, 50).then(m => setMessages(m.reverse()));
+
+    // Stream chunks — accumulate into a "streaming" message
+    const u1 = window.atelier.onAgentStream(d => {
+      if (d.agentId !== agentId) return;
+      setMessages(prev => {
+        const last = prev[prev.length - 1];
+        if (last && last._streaming) {
+          // Append to existing streaming message
+          return [...prev.slice(0, -1), { ...last, content: last.content + d.chunk }];
+        }
+        // Start new streaming message
+        return [...prev, { role: 'assistant', content: d.chunk, _streaming: true }];
+      });
+    });
+
+    // Final complete message — replace streaming message with final
+    const u2 = window.atelier.onAgentMessage(d => {
+      if (d.agentId !== agentId) return;
+      setMessages(prev => {
+        // Remove the streaming message and add the final one
+        const withoutStreaming = prev.filter(m => !m._streaming);
+        return [...withoutStreaming, { role: d.role, content: d.text }];
+      });
+    });
+
+    return () => { u1(); u2(); };
+  }, [agentId]);
+  return messages;
+}
+
+// ── Primitives ──────────────────────────────────────────────
+function Cursor({ color='currentColor', w=8, h=14, style={} }) {
+  const [on,setOn] = React.useState(true);
+  React.useEffect(() => { const id=setInterval(()=>setOn(v=>!v),520); return()=>clearInterval(id); }, []);
+  return <span aria-hidden style={{ display:'inline-block', width:w, height:h, background:color, opacity:on?1:0, verticalAlign:'text-bottom', marginLeft:2, transition:'opacity 80ms', ...style }} />;
+}
+
+function ProgressBar({ value, color, bg='rgba(0,0,0,0.07)', height=4, animated=true }) {
+  return (
+    <div style={{ position:'relative', width:'100%', height, background:bg, borderRadius:999, overflow:'hidden' }}>
+      <div style={{ position:'absolute', inset:0, width:`${value*100}%`, background:color, borderRadius:999, transition:'width 600ms cubic-bezier(.2,.8,.2,1)' }} />
+      {animated && value>0 && value<1 && <div style={{ position:'absolute', top:0, bottom:0, width:'30%', left:`${value*100-30}%`, background:'linear-gradient(90deg,transparent,rgba(255,255,255,0.55),transparent)', animation:'shimmer 1.6s linear infinite' }} />}
+    </div>
+  );
+}
+
+function StatusDot({ color, size=8, pulse=true }) {
+  return (
+    <span style={{ position:'relative', display:'inline-block', width:size, height:size }}>
+      <span style={{ position:'absolute', inset:0, borderRadius:'50%', background:color }} />
+      {pulse && <span style={{ position:'absolute', inset:-3, borderRadius:'50%', border:`2px solid ${color}`, opacity:0.6, animation:'dotPulse 1.6s ease-out infinite' }} />}
+    </span>
+  );
+}
+
+function PixelCritter({ persona, size=32 }) {
+  const grid = persona.pixelGrid || ['............','...BBBBBB...','..BBBBBBBB..','.BBEEBBEEBB.','.BBEEBBEEBB.','.BBBBBBBBBB.','.BBBBBBBBBB.','.BBBBBBBBBB.','.BB..BB..BB.','.BB..BB..BB.','............'];
+  const cell = size/12;
+  const cells = [];
+  grid.forEach((row,y) => { for(let x=0;x<row.length;x++) { const ch=row[x]; if(ch==='B') cells.push(<rect key={`${x}-${y}`} x={x*cell} y={y*cell} width={cell+0.4} height={cell+0.4} fill={persona.color}/>); else if(ch==='E') cells.push(<rect key={`${x}-${y}`} x={x*cell} y={y*cell} width={cell+0.4} height={cell+0.4} fill={persona.ink}/>); }});
+  return <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" aria-hidden>{cells}</svg>;
+}
+
+// ── Status Pill ─────────────────────────────────────────────
+// ── Markdown renderer ───────────────────────────────────────
+function Md({ children }) {
+  const html = React.useMemo(() => {
+    if (!children) return '';
+    try {
+      const raw = marked.parse(children, { breaks: true, gfm: true });
+      return DOMPurify.sanitize(raw);
+    } catch { return children; }
+  }, [children]);
+  return <div className="md-content" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+function StatusPill({ status }) {
+  const meta = STATUS_META[status] || STATUS_META.idle;
+  return (
+    <span style={{ display:'inline-flex', alignItems:'center', gap:6, padding:'3px 9px 3px 8px', background:'rgba(255,255,255,0.85)', border:`1.5px solid ${meta.color}`, borderRadius:999, fontFamily:'"JetBrains Mono",monospace', fontSize:10, fontWeight:700, letterSpacing:0.7, color:meta.color }}>
+      {meta.dot && <StatusDot color={meta.color} size={6} pulse={status==='working'||status==='error'} />}
+      {meta.label}
+    </span>
+  );
+}
+
+// ── Avatar ──────────────────────────────────────────────────
+function Avatar({ persona, size=44 }) {
+  return (
+    <div style={{ position:'relative', width:size, height:size, flexShrink:0 }}>
+      <div style={{ position:'absolute', inset:0, borderRadius:'50%', background:`conic-gradient(from 0deg, ${persona.color}, ${persona.soft}, ${persona.color})`, animation:'gradientShift 6s ease-in-out infinite', backgroundSize:'200% 200%' }} />
+      <div style={{ position:'absolute', inset:3, borderRadius:'50%', background:persona.bg, display:'flex', alignItems:'center', justifyContent:'center', overflow:'hidden' }}>
+        <PixelCritter persona={persona} size={size*0.72} />
+      </div>
+    </div>
+  );
+}
+
+// ── Agent Card ──────────────────────────────────────────────
+function AgentCard({ agent, t }) {
+  const pid = agent.persona_id || agent.persona;
+  ensurePersona(pid, agent.name);
+  const persona = PERSONAS[pid] || PERSONAS.master;
+  const active = agent.status === 'working';
+  const logs = useAgentLogs(agent.id);
+  const messages = useMessages(agent.id);
+  const [prompt, setPrompt] = React.useState('');
+  const [tab, setTab] = React.useState('chat'); // chat | logs
+
+  const scrollRef = React.useRef(null);
+  React.useEffect(() => { if(scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }, [logs, messages, tab]);
+
+  const progress = agent.progress || 0;
+
+  const handleSend = () => {
+    if (prompt.trim() && hasBackend()) { window.atelier.sendToAgent(agent.id, prompt); setPrompt(''); }
+  };
+
+  const kindStyle = {
+    read:{c:'oklch(0.55 0.04 250)',tag:'READ'}, edit:{c:persona.color,tag:'EDIT'}, tool:{c:'oklch(0.58 0.13 250)',tag:'TOOL'},
+    think:{c:'oklch(0.50 0.02 250)',tag:'THINK'}, stream:{c:'oklch(0.25 0.02 250)',tag:null}, error:{c:'oklch(0.58 0.20 25)',tag:'ERR!'},
+    info:{c:'oklch(0.55 0.02 250)',tag:'INFO'}, done:{c:'oklch(0.50 0.15 145)',tag:'DONE'},
+  };
+
+  return (
+    <div style={{ background:'#fff', borderRadius:18, padding:16, border:`2px solid ${persona.soft}`, boxShadow:`0 2px 0 ${persona.soft}, 0 8px 24px -12px ${persona.color}40`, position:'relative', overflow:'hidden', display:'flex', flexDirection:'column', gap:12 }}>
+      <div style={{ position:'absolute', top:0, right:0, width:64, height:64, background:`linear-gradient(135deg, transparent 50%, ${persona.bg} 50%)` }} />
+      <button onClick={()=>hasBackend() && window.atelier.openAgentWindow(agent.id)} title="Open in new window" style={{ position:'absolute', top:8, right:8, width:24, height:24, borderRadius:6, border:`1px solid ${persona.soft}`, background:'rgba(255,255,255,0.9)', color:persona.ink, cursor:'pointer', fontSize:13, display:'flex', alignItems:'center', justifyContent:'center', zIndex:2, padding:0 }}>⤢</button>
+
+      {/* header */}
+      <div style={{ display:'flex', alignItems:'flex-start', gap:12, position:'relative' }}>
+        <Avatar persona={persona} />
+        <div style={{ flex:1, minWidth:0 }}>
+          <div style={{ display:'flex', alignItems:'baseline', gap:7, marginBottom:2 }}>
+            <div style={{ fontFamily:'"Instrument Serif",Georgia,serif', fontSize:22, letterSpacing:-0.4, color:'oklch(0.22 0.015 260)', lineHeight:1 }}>{agent.name}</div>
+            <div style={{ fontSize:10.5, fontWeight:600, letterSpacing:0.4, color:persona.color, textTransform:'uppercase' }}>{persona.name}</div>
+          </div>
+          <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+            <StatusPill status={agent.status} />
+            <span style={{ fontFamily:'"JetBrains Mono",monospace', fontSize:9.5, color:'oklch(0.50 0.02 260)' }}>{((agent.tokens||0)/1000).toFixed(1)}k tok · ${(agent.cost||0).toFixed(2)}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* task */}
+      {agent.task && (
+        <div style={{ padding:'7px 10px', background:persona.bg, borderRadius:8, fontSize:13, color:persona.ink, lineHeight:1.4 }}>
+          {agent.task}
+          {active && <Cursor color={persona.color} w={5} h={12} />}
+        </div>
+      )}
+
+      {/* progress */}
+      <ProgressBar value={progress} color={persona.color} height={4} animated={active} />
+
+      {/* tab switcher */}
+      <div style={{ display:'flex', gap:0, borderBottom:'1px solid oklch(0.90 0.01 85)' }}>
+        {['chat','logs'].map(k => (
+          <button key={k} onClick={()=>setTab(k)} style={{
+            padding:'5px 14px', border:'none', borderBottom: tab===k ? `2px solid ${persona.color}` : '2px solid transparent',
+            background:'transparent', fontSize:11, fontWeight:tab===k?700:500,
+            color: tab===k ? persona.color : 'oklch(0.50 0.02 260)', cursor:'pointer',
+            fontFamily:'"JetBrains Mono",monospace', letterSpacing:0.5,
+          }}>{k === 'chat' ? `CHAT (${messages.length})` : `LOGS (${logs.length})`}</button>
+        ))}
+      </div>
+
+      {/* chat / logs panel */}
+      <div ref={scrollRef} style={{ borderRadius:10, minHeight:120, maxHeight:300, overflow:'auto', border:'1px solid oklch(0.90 0.01 85)' }}>
+        {tab === 'chat' ? (
+          <div style={{ padding:'8px 10px', display:'flex', flexDirection:'column', gap:8 }}>
+            {messages.length === 0 && <div style={{ color:'oklch(0.55 0.02 260)', fontStyle:'italic', fontSize:12, padding:8 }}>{active ? 'Processing...' : 'No messages yet'}</div>}
+            {messages.map((m,i) => (
+              <div key={i} style={{
+                padding:'8px 10px', borderRadius:10, fontSize:12.5, lineHeight:1.5,
+                maxWidth:'90%', wordBreak:'break-word', animation:'fadeUp 200ms',
+                ...(m.role === 'user'
+                  ? { alignSelf:'flex-end', background:persona.bg, color:persona.ink, marginLeft:'auto' }
+                  : { alignSelf:'flex-start', background:'oklch(0.96 0.005 260)', color:'oklch(0.22 0.015 260)' }),
+              }}>
+                <div style={{ fontSize:9, fontWeight:700, letterSpacing:0.5, color: m.role==='user' ? persona.color : 'oklch(0.55 0.02 260)', marginBottom:3 }}>
+                  {m.role === 'user' ? 'YOU' : agent.name.toUpperCase()}
+                </div>
+                {m.role === 'user'
+                  ? <span>{(m.content || m.text || '')}</span>
+                  : <Md>{(m.content || m.text || '')}</Md>}
+              </div>
+            ))}
+            {active && <div style={{ padding:4 }}><Cursor color={persona.color} w={8} h={14} /></div>}
+          </div>
+        ) : (
+          <div style={{ background:'oklch(0.20 0.012 260)', color:'oklch(0.90 0.01 260)', fontFamily:'"JetBrains Mono",monospace', fontSize:10.5, lineHeight:1.55, padding:'9px 11px', minHeight:'100%' }}>
+            {logs.length === 0 && <div style={{ color:'oklch(0.55 0.02 260)', fontStyle:'italic' }}>No logs yet</div>}
+            {logs.map((l,i) => {
+              const st = kindStyle[l.kind] || kindStyle.info;
+              return (
+                <div key={i} style={{ display:'flex', gap:8, animation:'fadeUp 240ms ease-out' }}>
+                  <span style={{ color:'oklch(0.55 0.02 260)', flexShrink:0 }}>{(l.t||'').slice(0,8)}</span>
+                  {st.tag && <span style={{ color:st.c, fontWeight:700, flexShrink:0, width:34 }}>{st.tag}</span>}
+                  <span style={{ color:l.kind==='stream'?'oklch(0.92 0.02 260)':st.c, wordBreak:'break-all' }}>{l.text}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* prompt input */}
+      <div style={{ display:'flex', alignItems:'center', gap:6, padding:'6px 6px 6px 12px', border:`1.5px solid ${persona.soft}`, borderRadius:999, background:'oklch(0.99 0.005 85)' }}>
+        <span style={{ color:persona.color, fontFamily:'monospace' }}>›</span>
+        <input value={prompt} onChange={e=>setPrompt(e.target.value)} onKeyDown={e=>e.key==='Enter'&&handleSend()}
+          placeholder={active ? t.sendInstructions : t.enterPrompt}
+          style={{ flex:1, border:'none', outline:'none', background:'transparent', fontSize:12, fontFamily:'inherit', color:'oklch(0.25 0.01 260)' }} />
+        <button onClick={handleSend} style={{ width:26, height:26, borderRadius:'50%', border:'none', background:persona.color, color:'#fff', cursor:'pointer', fontSize:12, fontWeight:700 }}>↵</button>
+        {active
+          ? <button title="pause" onClick={()=>hasBackend()&&window.atelier.pauseAgent(agent.id)} style={actionBtn(persona)}>‖</button>
+          : agent.status==='paused'
+            ? <button title="resume" onClick={()=>hasBackend()&&window.atelier.resumeAgent(agent.id)} style={actionBtn(persona)}>▶</button>
+            : <button title="stop" onClick={()=>hasBackend()&&window.atelier.stopAgent(agent.id)} style={actionBtn(persona)}>■</button>}
+      </div>
+    </div>
+  );
+}
+
+function actionBtn(p) {
+  return { width:26, height:26, borderRadius:'50%', border:`1.5px solid ${p.soft}`, background:'#fff', color:p.ink, cursor:'pointer', fontSize:11, fontWeight:700, padding:0, display:'inline-flex', alignItems:'center', justifyContent:'center' };
+}
+
+// ── Composer (create new agent) ─────────────────────────────
+function Composer({ onSpawn, t, lang }) {
+  const [open, setOpen] = React.useState(false);
+  const [tab, setTab] = React.useState('templates'); // templates | installed | skills | custom
+  const [selected, setSelected] = React.useState(null); // { id, name, color, ink, model, prompt, pixelGrid }
+  const [task, setTask] = React.useState('');
+  const [cwd, setCwd] = React.useState('');
+  const [model, setModel] = React.useState('sonnet');
+  const [skillFilter, setSkillFilter] = React.useState('');
+  const [agentFilter, setAgentFilter] = React.useState('');
+
+  // Custom agent fields
+  const [customName, setCustomName] = React.useState('');
+  const [customPrompt, setCustomPrompt] = React.useState('');
+
+  // Load catalog
+  const [templates, setTemplates] = React.useState([]);
+  const [installedAgents, setInstalledAgents] = React.useState([]);
+  const [skills, setSkills] = React.useState([]);
+
+  React.useEffect(() => {
+    if (!hasBackend()) return;
+    window.atelier.getPresetTemplates().then(setTemplates);
+    window.atelier.getInstalledAgents().then(setInstalledAgents);
+    window.atelier.getInstalledSkills().then(setSkills);
+  }, [open]);
+
+  const handleCreate = async () => {
+    const personaId = selected?.id || 'custom';
+    const agentModel = model || selected?.model || 'sonnet';
+
+    // Extra persona context (optional) — appended to system prompt
+    const extraContext = task.trim() || '';
+
+    // If custom, save persona first
+    if (tab === 'custom' && customName.trim()) {
+      const id = customName.toLowerCase().replace(/[^a-z0-9]/g, '-');
+      const fullPrompt = customPrompt + (extraContext ? `\n\n## Additional Context\n${extraContext}` : '');
+      await window.atelier.saveCustomPersona({
+        id, name: customName, prompt: fullPrompt,
+        color: 'oklch(0.55 0.14 200)', ink: 'oklch(0.30 0.10 200)',
+        model: agentModel, pixelGrid: [],
+      });
+      await onSpawn({ personaId: id, extraContext, cwd: cwd || undefined, model: agentModel });
+    } else if (selected) {
+      await onSpawn({ personaId: selected.id, extraContext, cwd: cwd || undefined, model: agentModel });
+    }
+    setTask(''); setCwd(''); setOpen(false); setSelected(null);
+    setCustomName(''); setCustomPrompt('');
+  };
+
+  const handleSkillRun = async (skill) => {
+    const skillTask = `/${skill.id} ${task || ''}`.trim();
+    await onSpawn({ personaId: 'skill-runner', task: skillTask, cwd: cwd || undefined, model, skillName: skill.name });
+    setOpen(false); setTask('');
+  };
+
+  // Collapsed state
+  if (!open) {
+    return (
+      <div onClick={()=>setOpen(true)} style={{ background:'linear-gradient(135deg, oklch(0.97 0.01 85), oklch(0.96 0.02 50))', borderRadius:18, border:'2px dashed oklch(0.80 0.02 85)', padding:18, display:'flex', alignItems:'center', gap:14, cursor:'pointer' }}>
+        <div style={{ width:44, height:44, borderRadius:'50%', background:'oklch(0.22 0.015 260)', color:'#fff', display:'flex', alignItems:'center', justifyContent:'center', fontSize:24 }}>+</div>
+        <div style={{ flex:1 }}>
+          <div style={{ fontFamily:'"Instrument Serif",Georgia,serif', fontSize:20, color:'oklch(0.20 0.01 260)', lineHeight:1.15 }}>{t.summonNewAgent}</div>
+          <div style={{ fontSize:12, color:'oklch(0.50 0.02 260)', marginTop:1 }}>{t.composerDesc}</div>
+        </div>
+      </div>
+    );
+  }
+
+  const tabStyle = (k) => ({
+    padding:'7px 14px', border:'none',
+    borderBottom: tab===k ? '2px solid oklch(0.22 0.015 260)' : '2px solid transparent',
+    background:'transparent', fontSize:11.5, fontWeight:tab===k?700:500,
+    color: tab===k ? 'oklch(0.22 0.015 260)' : 'oklch(0.50 0.02 260)',
+    cursor:'pointer', fontFamily:'"JetBrains Mono",monospace',
+  });
+
+  const cardStyle = (isSelected, color) => ({
+    padding:'10px', borderRadius:10, cursor:'pointer', transition:'all 150ms',
+    border: isSelected ? `2px solid ${color||'oklch(0.55 0.14 200)'}` : '2px solid oklch(0.92 0.005 85)',
+    background: isSelected ? 'oklch(0.97 0.01 85)' : '#fff',
+  });
+
+  return (
+    <div style={{ gridColumn:'1 / -1', background:'#fff', borderRadius:18, border:'2px solid oklch(0.85 0.08 85)', padding:0, display:'flex', flexDirection:'column', overflow:'hidden' }}>
+      {/* Header */}
+      <div style={{ padding:'16px 18px 0', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+        <div style={{ fontFamily:'"Instrument Serif",Georgia,serif', fontSize:22, color:'oklch(0.20 0.01 260)' }}>{t.summonNewAgent}</div>
+        <button onClick={()=>{setOpen(false);setSelected(null);}} style={{ width:28, height:28, borderRadius:'50%', border:'1px solid oklch(0.88 0.01 85)', background:'transparent', cursor:'pointer', fontSize:14, color:'oklch(0.50 0.02 260)' }}>✕</button>
+      </div>
+
+      {/* Tabs */}
+      <div style={{ display:'flex', gap:0, borderBottom:'1px solid oklch(0.92 0.005 85)', padding:'0 18px', marginTop:8 }}>
+        <button style={tabStyle('templates')} onClick={()=>setTab('templates')}>Templates ({templates.length})</button>
+        <button style={tabStyle('installed')} onClick={()=>setTab('installed')}>Installed ({installedAgents.length})</button>
+        <button style={tabStyle('skills')} onClick={()=>setTab('skills')}>Skills ({skills.length})</button>
+        <button style={tabStyle('custom')} onClick={()=>setTab('custom')}>Custom</button>
+      </div>
+
+      {/* Content */}
+      <div style={{ padding:'12px 18px', maxHeight:300, overflow:'auto' }}>
+        {/* Templates */}
+        {tab === 'templates' && (
+          <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(180px, 1fr))', gap:8 }}>
+            {templates.map(tmpl => {
+              const isSel = selected?.id === tmpl.id;
+              return (
+                <div key={tmpl.id} onClick={()=>{setSelected(tmpl); setModel(tmpl.model||'sonnet');}} style={cardStyle(isSel, tmpl.color)}>
+                  <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:4 }}>
+                    <PixelCritter persona={{ color:tmpl.color, ink:tmpl.ink, pixelGrid:tmpl.pixelGrid }} size={24} />
+                    <div style={{ fontSize:13, fontWeight:600, color:'oklch(0.22 0.015 260)' }}>{tmpl.name}</div>
+                  </div>
+                  <div style={{ fontSize:11, color:'oklch(0.50 0.02 260)', lineHeight:1.4 }}>{tmpl.description}</div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Installed Agents */}
+        {tab === 'installed' && (
+          <>
+            <input value={agentFilter} onChange={e=>setAgentFilter(e.target.value)} placeholder="Search agents..."
+              style={{ width:'100%', border:'1.5px solid oklch(0.90 0.01 85)', borderRadius:8, padding:'7px 10px', fontSize:12, fontFamily:'"JetBrains Mono",monospace', outline:'none', marginBottom:8 }} />
+            <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(220px, 1fr))', gap:8 }}>
+              {installedAgents
+                .filter(a => !agentFilter || a.name.includes(agentFilter) || a.description.toLowerCase().includes(agentFilter.toLowerCase()))
+                .map(ag => {
+                  const isSel = selected?.id === ag.id;
+                  return (
+                    <div key={ag.id} onClick={()=>{setSelected({...ag, color:'oklch(0.55 0.14 200)', ink:'oklch(0.30 0.10 200)', pixelGrid:[]}); setModel(ag.model||'sonnet');}} style={cardStyle(isSel, 'oklch(0.55 0.14 200)')}>
+                      <div style={{ fontSize:13, fontWeight:600, color:'oklch(0.22 0.015 260)', marginBottom:2 }}>{ag.name}</div>
+                      <div style={{ fontSize:10.5, color:'oklch(0.50 0.02 260)', lineHeight:1.4, display:'-webkit-box', WebkitLineClamp:2, WebkitBoxOrient:'vertical', overflow:'hidden' }}>{ag.description}</div>
+                      <div style={{ display:'flex', gap:4, marginTop:4, flexWrap:'wrap' }}>
+                        {(ag.tools||[]).slice(0,4).map(tool => (
+                          <span key={tool} style={{ fontSize:9, padding:'1px 5px', background:'oklch(0.95 0.005 260)', borderRadius:3, color:'oklch(0.45 0.02 260)', fontFamily:'"JetBrains Mono",monospace' }}>{tool}</span>
+                        ))}
+                        <span style={{ fontSize:9, padding:'1px 5px', background:'oklch(0.95 0.005 260)', borderRadius:3, color:'oklch(0.45 0.02 260)', fontFamily:'"JetBrains Mono",monospace' }}>{ag.model}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </>
+        )}
+
+        {/* Skills */}
+        {tab === 'skills' && (
+          <>
+            <input value={skillFilter} onChange={e=>setSkillFilter(e.target.value)} placeholder="Search skills... (e.g. autoplan, review, tdd)"
+              style={{ width:'100%', border:'1.5px solid oklch(0.90 0.01 85)', borderRadius:8, padding:'8px 10px', fontSize:12, fontFamily:'"JetBrains Mono",monospace', outline:'none', marginBottom:8 }} />
+            <div style={{ display:'flex', flexDirection:'column', gap:4 }}>
+              {skills
+                .filter(s => !skillFilter || s.name.includes(skillFilter) || s.description.toLowerCase().includes(skillFilter.toLowerCase()))
+                .map(sk => (
+                  <div key={sk.id} style={{ padding:'8px 10px', borderRadius:8, border:'1px solid oklch(0.92 0.005 85)', display:'flex', alignItems:'center', gap:10 }}>
+                    <div style={{ fontFamily:'"JetBrains Mono",monospace', fontSize:12, fontWeight:700, color:'oklch(0.35 0.12 235)', flexShrink:0, minWidth:120 }}>/{sk.name}</div>
+                    <div style={{ flex:1, fontSize:10.5, color:'oklch(0.50 0.02 260)', lineHeight:1.35, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', minWidth:0 }}>{sk.description}</div>
+                    <button onClick={()=>handleSkillRun(sk)} style={{ padding:'5px 12px', borderRadius:6, border:'none', background:'oklch(0.22 0.015 260)', fontSize:10.5, fontWeight:600, cursor:'pointer', color:'#fff', whiteSpace:'nowrap', flexShrink:0 }}>Run</button>
+                  </div>
+                ))}
+            </div>
+            {!skillFilter && <div style={{ fontSize:11, color:'oklch(0.50 0.02 260)', marginTop:8, textAlign:'center' }}>Type to search {skills.length} skills</div>}
+          </>
+        )}
+
+        {/* Custom */}
+        {tab === 'custom' && (
+          <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
+            <input value={customName} onChange={e=>setCustomName(e.target.value)} placeholder="Agent name"
+              style={{ border:'1.5px solid oklch(0.88 0.01 85)', borderRadius:8, padding:'8px 10px', fontSize:13, outline:'none' }} />
+            <textarea value={customPrompt} onChange={e=>setCustomPrompt(e.target.value)} placeholder="System prompt — describe who this agent is, what it's good at, and how it should behave..." rows={5}
+              style={{ border:'1.5px solid oklch(0.88 0.01 85)', borderRadius:10, padding:'10px 12px', fontSize:12.5, fontFamily:'inherit', resize:'vertical', outline:'none', color:'oklch(0.22 0.015 260)', lineHeight:1.5 }} />
+          </div>
+        )}
+      </div>
+
+      {/* Bottom — Persona context + Options */}
+      <div style={{ padding:'12px 18px 16px', borderTop:'1px solid oklch(0.92 0.005 85)', display:'flex', flexDirection:'column', gap:10 }}>
+        {tab !== 'skills' && (
+          <input value={task} onChange={e=>setTask(e.target.value)}
+            placeholder={lang === 'ko' ? '추가 페르소나 부여 (선택) — 예: 너는 리워드앱을 전문적으로 개발하는 개발자야' : 'Additional persona context (optional) — e.g. You specialize in reward apps'}
+            style={{ border:'1.5px solid oklch(0.88 0.01 85)', borderRadius:8, padding:'9px 12px', fontSize:12.5, fontFamily:'inherit', outline:'none', color:'oklch(0.22 0.015 260)' }} />
+        )}
+        {tab === 'skills' && (
+          <input value={task} onChange={e=>setTask(e.target.value)}
+            placeholder={lang === 'ko' ? '스킬에 전달할 추가 컨텍스트 (선택)' : 'Additional context for the skill (optional)'}
+            style={{ border:'1.5px solid oklch(0.88 0.01 85)', borderRadius:8, padding:'9px 12px', fontSize:12.5, outline:'none' }} />
+        )}
+        <div style={{ display:'flex', gap:8, alignItems:'center' }}>
+          <input value={cwd} onChange={e=>setCwd(e.target.value)} placeholder="Working directory"
+            style={{ flex:1, border:'1.5px solid oklch(0.88 0.01 85)', borderRadius:8, padding:'7px 10px', fontSize:11.5, fontFamily:'"JetBrains Mono",monospace', outline:'none' }} />
+          <select value={model} onChange={e=>setModel(e.target.value)}
+            style={{ border:'1.5px solid oklch(0.88 0.01 85)', borderRadius:8, padding:'7px 10px', fontSize:11.5, fontFamily:'"JetBrains Mono",monospace', outline:'none', background:'#fff' }}>
+            <option value="sonnet">Sonnet</option>
+            <option value="opus">Opus</option>
+            <option value="haiku">Haiku</option>
+          </select>
+          {tab !== 'skills' && (
+            <button onClick={handleCreate} disabled={tab!=='custom' && !selected}
+              style={{ padding:'8px 20px', background: (selected || tab==='custom') ? 'oklch(0.22 0.015 260)' : 'oklch(0.80 0.01 260)', color:'#fff', border:'none', borderRadius:999, fontSize:13, fontWeight:600, cursor: (selected || tab==='custom') ?'pointer':'not-allowed', whiteSpace:'nowrap' }}>
+              {t.summonAgent}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Master Panel ────────────────────────────────────────────
+function MasterPanel({ agents, t }) {
+  const m = PERSONAS.master;
+  const working = agents.filter(a=>a.status==='working').length;
+  const waiting = agents.filter(a=>a.status==='waiting'||a.status==='queued').length;
+  const errors  = agents.filter(a=>a.status==='error').length;
+  const done    = agents.filter(a=>a.status==='done').length;
+  const totalTokens = agents.reduce((s,a)=>s+(a.tokens||0), 0);
+  const totalCost = agents.reduce((s,a)=>s+(a.cost||0), 0);
+
+  const [elapsed, setElapsed] = React.useState(0);
+  React.useEffect(() => { const id=setInterval(()=>setElapsed(e=>e+1),1000); return()=>clearInterval(id); }, []);
+  const hh = String(Math.floor(elapsed/3600)).padStart(2,'0');
+  const mm = String(Math.floor((elapsed%3600)/60)).padStart(2,'0');
+  const ss = String(elapsed%60).padStart(2,'0');
+
+  const [logs, setLogs] = React.useState([]);
+  React.useEffect(() => {
+    if (!hasBackend()) return;
+    const u = window.atelier.onAgentLog(d => {
+      setLogs(prev => [{ t:new Date().toTimeString().slice(0,8), agent:d.agentId, kind:d.kind, text:d.text }, ...prev].slice(0, 8));
+    });
+    return u;
+  }, []);
+
+  const [broadcast, setBroadcast] = React.useState('');
+
+  if (agents.length === 0) return null;
+
+  const [selectedTarget, setSelectedTarget] = React.useState('All');
+
+  return (
+    <div style={{
+      background:`radial-gradient(ellipse at 10% 0%, ${m.bg} 0%, transparent 50%), radial-gradient(ellipse at 95% 100%, oklch(0.95 0.04 340) 0%, transparent 60%), oklch(0.20 0.015 260)`,
+      color:'oklch(0.92 0.008 260)', borderRadius:20, padding:20,
+      border:'1px solid oklch(0.28 0.015 260)',
+      boxShadow:'0 12px 32px -12px oklch(0.12 0.01 260 / 0.5)',
+      display:'flex', flexDirection:'column', gap:16,
+    }}>
+      {/* Row 1: Identity + Stats + Aggregate */}
+      <div style={{ display:'flex', alignItems:'center', gap:20 }}>
+        {/* Avatar */}
+        <div style={{ position:'relative', width:48, height:48, flexShrink:0 }}>
+          <span style={{ position:'absolute', inset:-5, borderRadius:'50%', border:`2px solid ${m.color}`, opacity:0.4, animation:'dotPulse 2.2s ease-out infinite' }} />
+          <div style={{ position:'absolute', inset:0, borderRadius:'50%', background:`conic-gradient(from 0deg, ${m.color}, oklch(0.70 0.15 85), oklch(0.65 0.17 340), ${m.color})`, animation:'gradientShift 8s ease-in-out infinite', backgroundSize:'200% 200%' }} />
+          <div style={{ position:'absolute', inset:4, borderRadius:'50%', background:'#fff', display:'flex', alignItems:'center', justifyContent:'center', fontFamily:'"Instrument Serif",Georgia,serif', fontSize:20, color:m.ink }}>✦</div>
+        </div>
+        {/* Name */}
+        <div style={{ minWidth:100 }}>
+          <div style={{ fontFamily:'"Instrument Serif",Georgia,serif', fontSize:24, lineHeight:1, color:'oklch(0.97 0.01 85)' }}>Maestro</div>
+          <div style={{ display:'inline-flex', alignItems:'center', gap:5, marginTop:4, fontFamily:'"JetBrains Mono",monospace', fontSize:9, fontWeight:700, letterSpacing:0.8, color:m.color }}>
+            <StatusDot color={m.color} size={5} /> {t.masterOrchestrating}
+          </div>
+        </div>
+        {/* Status counters — horizontal */}
+        <div style={{ display:'flex', gap:8, flex:1, minWidth:0 }}>
+          {[
+            ['WORKING', working, 'oklch(0.70 0.15 145)'],
+            ['WAITING', waiting, 'oklch(0.80 0.12 80)'],
+            ['ERROR', errors, 'oklch(0.68 0.18 25)'],
+            ['DONE', done, 'oklch(0.75 0.05 260)'],
+          ].map(([k,v,c])=>(
+            <div key={k} style={{ padding:'6px 12px', background:'oklch(0.24 0.015 260)', borderRadius:8, border:'1px solid oklch(0.28 0.015 260)', minWidth:70 }}>
+              <div style={{ fontSize:9, fontWeight:700, letterSpacing:0.8, color:'oklch(0.60 0.015 260)' }}>{k}</div>
+              <div style={{ fontFamily:'"Instrument Serif",Georgia,serif', fontSize:26, lineHeight:1.1, color:c }}>{v}</div>
+            </div>
+          ))}
+        </div>
+        {/* Aggregate */}
+        <div style={{ padding:'8px 14px', background:'oklch(0.24 0.015 260)', borderRadius:8, border:'1px solid oklch(0.28 0.015 260)', fontSize:11.5, color:'oklch(0.80 0.012 260)', minWidth:160, fontFamily:'"JetBrains Mono",monospace' }}>
+          <div style={{ display:'flex', justifyContent:'space-between', gap:12 }}><span style={{ color:'oklch(0.60 0.015 260)' }}>{t.elapsed}</span><span>{hh}:{mm}:{ss}</span></div>
+          <div style={{ display:'flex', justifyContent:'space-between', gap:12 }}><span style={{ color:'oklch(0.60 0.015 260)' }}>{t.tokens}</span><span>{(totalTokens/1000).toFixed(1)}k</span></div>
+          <div style={{ display:'flex', justifyContent:'space-between', gap:12 }}><span style={{ color:'oklch(0.60 0.015 260)' }}>{t.spend}</span><span style={{ color:m.color }}>${totalCost.toFixed(2)}</span></div>
+        </div>
+      </div>
+
+      {/* Row 2: Activity Stream + Broadcast */}
+      <div style={{ display:'grid', gridTemplateColumns:'1fr 320px', gap:16, minHeight:140 }}>
+        {/* Activity stream */}
+        <div style={{ background:'oklch(0.14 0.012 260)', borderRadius:12, border:'1px solid oklch(0.26 0.015 260)', padding:'12px 14px', fontFamily:'"JetBrains Mono",monospace', fontSize:11.5, lineHeight:1.6, overflow:'auto' }}>
+          <div style={{ fontSize:9, fontWeight:700, letterSpacing:0.8, color:'oklch(0.55 0.015 260)', marginBottom:8, display:'flex', alignItems:'center', gap:6 }}>
+            <StatusDot color={m.color} size={4} /> ACTIVITY STREAM
+          </div>
+          {logs.length === 0 && <div style={{ color:'oklch(0.45 0.02 260)', fontStyle:'italic', fontSize:12 }}>Waiting for agent activity...</div>}
+          {logs.map((l,i) => {
+            const colors = { stream:'oklch(0.88 0.01 260)', error:'oklch(0.75 0.18 25)', edit:'oklch(0.82 0.12 235)', tool:'oklch(0.82 0.10 145)', think:'oklch(0.75 0.03 260)', info:'oklch(0.72 0.02 260)', done:'oklch(0.82 0.14 145)', read:'oklch(0.78 0.04 250)' };
+            const c = colors[l.kind] || colors.stream;
+            return (
+              <div key={i} style={{ display:'flex', gap:10, animation:'fadeUp 200ms', padding:'1px 0' }}>
+                <span style={{ color:'oklch(0.48 0.02 260)', flexShrink:0, fontSize:10 }}>{l.t.slice(0,5)}</span>
+                <span style={{ color:m.color, fontWeight:700, flexShrink:0, fontSize:10, width:30 }}>{(l.agent||'').slice(-4)}</span>
+                <span style={{ color:c, flex:1, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{l.text}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Broadcast */}
+        <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
+          <div style={{ fontSize:10, fontWeight:700, letterSpacing:0.8, color:'oklch(0.92 0.008 260)' }}>{t.broadcastToSwarm}</div>
+          <textarea value={broadcast} onChange={e=>setBroadcast(e.target.value)} placeholder={t.broadcastPlaceholder} rows={3}
+            style={{ background:'oklch(0.16 0.012 260)', border:'1px solid oklch(0.30 0.015 260)', borderRadius:8, padding:'8px 10px', color:'oklch(0.92 0.008 260)', fontFamily:'inherit', fontSize:12, lineHeight:1.4, resize:'none', outline:'none', flex:1 }} />
+          {/* Persona target buttons */}
+          <div style={{ display:'flex', gap:6, flexWrap:'wrap' }}>
+            {['All', ...Object.values(PERSONAS).filter(p=>p.key!=='master').map(p=>p.key)].map((key,i) => {
+              const label = key === 'All' ? 'All' : (PERSONAS[key]?.name || key);
+              const isSelected = selectedTarget === key;
+              const pColor = key === 'All' ? m.color : (PERSONAS[key]?.color || m.color);
+              return (
+                <button key={key} onClick={()=>setSelectedTarget(key)}
+                  style={{ fontFamily:'"JetBrains Mono",monospace', fontSize:10, fontWeight:600, padding:'4px 10px', borderRadius:999, background:isSelected ? pColor : 'oklch(0.24 0.015 260)', color:isSelected ? '#fff' : 'oklch(0.80 0.012 260)', border:`1px solid ${isSelected ? pColor : 'oklch(0.35 0.015 260)'}`, cursor:'pointer', whiteSpace:'nowrap' }}>
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <button onClick={() => {
+            if (broadcast.trim() && hasBackend()) {
+              const targets = selectedTarget === 'All'
+                ? agents.filter(a=>a.status==='working')
+                : agents.filter(a=>a.status==='working' && (a.persona_id||a.persona) === selectedTarget);
+              targets.forEach(a => window.atelier.sendToAgent(a.id, broadcast));
+              setBroadcast('');
+            }
+          }} style={{ padding:'8px 12px', background:m.color, color:'#fff', border:'none', borderRadius:8, fontSize:12, fontWeight:700, letterSpacing:0.4, cursor:'pointer' }}>{t.send}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Empty State ─────────────────────────────────────────────
+function EmptyState({ t }) {
+  return (
+    <div style={{ gridColumn:'1 / -1', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:'60px 20px', textAlign:'center' }}>
+      <div style={{ display:'flex', gap:16, marginBottom:24 }}>
+        {Object.values(PERSONAS).filter(p=>p.key!=='master').map(p=>(
+          <div key={p.key} style={{ opacity:0.5 }}><PixelCritter persona={p} size={48} /></div>
+        ))}
+      </div>
+      <div style={{ fontFamily:'"Instrument Serif",Georgia,serif', fontSize:28, color:'oklch(0.30 0.02 260)', marginBottom:8 }}>{t.emptyTitle}</div>
+      <div style={{ fontSize:14, color:'oklch(0.50 0.02 260)', lineHeight:1.6, whiteSpace:'pre-line', maxWidth:400 }}>{t.emptyDesc}</div>
+    </div>
+  );
+}
+
+// ── Header ──────────────────────────────────────────────────
+function Header({ agents, t, onToggleLang }) {
+  const working = agents.filter(a=>a.status==='working').length;
+  const tokens = agents.reduce((s,a)=>s+(a.tokens||0),0);
+  const cost = agents.reduce((s,a)=>s+(a.cost||0),0);
+  return (
+    <div className="drag-region" style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'20px 28px 16px', borderBottom:'1px solid oklch(0.88 0.01 85)', background:'oklch(0.985 0.008 85)', position:'sticky', top:0, zIndex:10 }}>
+      <div style={{ display:'flex', alignItems:'baseline', gap:18, minWidth:0, flex:1 }}>
+        <div style={{ fontFamily:'"Instrument Serif",Georgia,serif', fontSize:36, lineHeight:1, letterSpacing:-1, color:'oklch(0.18 0.015 260)', flexShrink:0 }}>
+          Atelier<span style={{ color:'oklch(0.64 0.17 340)' }}>.</span>
+        </div>
+        <div style={{ fontSize:11.5, color:'oklch(0.50 0.02 260)', fontFamily:'"JetBrains Mono",monospace' }}>
+          {agents.length} {t.agents.toLowerCase()} {working > 0 ? `· ${working} active` : ''}
+        </div>
+      </div>
+      <div style={{ display:'flex', gap:22, alignItems:'center' }}>
+        {[
+          [t.working, `${working}/${agents.length}`, 'oklch(0.55 0.15 145)'],
+          [t.tokens, `${(tokens/1000).toFixed(1)}k`, 'oklch(0.22 0.015 260)'],
+          [t.spend, `$${cost.toFixed(2)}`, 'oklch(0.22 0.015 260)'],
+        ].map(([k,v,c])=>(
+          <div key={k}>
+            <div style={{ fontSize:9.5, fontWeight:700, letterSpacing:0.8, color:'oklch(0.55 0.02 260)' }}>{k}</div>
+            <div style={{ fontFamily:'"Instrument Serif",Georgia,serif', fontSize:22, lineHeight:1, color:c }}>{v}</div>
+          </div>
+        ))}
+        <button onClick={onToggleLang} style={{ padding:'6px 10px', background:'transparent', border:'1px solid oklch(0.85 0.01 85)', borderRadius:6, fontSize:11, fontFamily:'"JetBrains Mono",monospace', color:'oklch(0.50 0.02 260)', cursor:'pointer' }}>{t.langToggle}</button>
+      </div>
+    </div>
+  );
+}
+
+// ── App ─────────────────────────────────────────────────────
+function App() {
+  const { lang, t, toggle } = useLang();
+  const { agents, refresh } = useAgents();
+
+  const handleSpawn = async (opts) => {
+    if (!hasBackend()) return;
+    let name;
+    if (opts.skillName) {
+      name = opts.skillName;
+    } else {
+      const names = {
+        'polyglot-dev':['Nova','Pulse','Bolt','Arc'], 'polyglot':['Nova','Pulse','Bolt','Arc'],
+        'ui-ux-designer':['Coco','Dune','Mika'], 'designer':['Coco','Dune','Mika'],
+        'labor-consultant':['Edict','Forum','Lex'], 'labor':['Edict','Forum','Lex'],
+        'code-reviewer':['Lens','Scout'], 'tdd-guide':['Red','Green'],
+        'security-analyst':['Shield','Guard'], 'db-specialist':['Query','Schema'],
+        'devops-engineer':['Deploy','Pipeline'], 'tech-writer':['Quill','Ink'],
+        'performance-optimizer':['Turbo','Flash'],
+      };
+      const pool = names[opts.personaId] || ['Agent'];
+      const existing = agents.filter(a=>(a.persona_id||a.persona)===opts.personaId).length;
+      name = pool[existing % pool.length];
+    }
+
+    // If no task provided, send self-introduction prompt
+    const introPrompt = lang === 'ko'
+      ? '자기소개를 해줘. 너는 어떤 전문가이고, 어떤 일을 도와줄 수 있는지 간단히 설명해줘.'
+      : 'Introduce yourself briefly. What are you specialized in and how can you help?';
+    const task = opts.task || introPrompt;
+
+    // If extra persona context provided, append to system prompt via task prefix
+    const finalTask = opts.extraContext
+      ? `[Additional context about me: ${opts.extraContext}]\n\n${task}`
+      : task;
+
+    await window.atelier.spawnAgent({ ...opts, task: finalTask, name });
+    setTimeout(refresh, 500);
+  };
+
+  return (
+    <div style={{ display:'grid', gridTemplateColumns:'240px 1fr', minHeight:'100vh' }}>
+      {/* sidebar */}
+      <aside style={{ borderRight:'1px solid oklch(0.88 0.01 85)', background:'oklch(0.965 0.01 85)', display:'flex', flexDirection:'column', position:'sticky', top:0, height:'100vh', overflow:'hidden' }}>
+        <div style={{ padding:'20px 16px 10px' }}>
+          <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:14 }}>
+            <div style={{ width:28, height:28, borderRadius:8, background:'oklch(0.22 0.015 260)', color:'oklch(0.85 0.14 85)', display:'flex', alignItems:'center', justifyContent:'center', fontFamily:'"Instrument Serif",serif', fontSize:18 }}>✦</div>
+            <div style={{ fontFamily:'"Instrument Serif",Georgia,serif', fontSize:20, lineHeight:1, color:'oklch(0.18 0.015 260)' }}>Atelier</div>
+          </div>
+          <div style={{ fontSize:10, fontWeight:700, letterSpacing:1, color:'oklch(0.50 0.02 260)', marginBottom:8 }}>{t.agents.toUpperCase()} · {agents.length}</div>
+        </div>
+        <div style={{ flex:1, overflow:'auto', padding:'0 12px' }}>
+          {agents.length === 0 && <div style={{ fontSize:11, color:'oklch(0.55 0.02 260)', padding:'8px 4px', fontStyle:'italic' }}>{t.emptyTitle}</div>}
+          {agents.map(a => {
+            ensurePersona(a.persona_id||a.persona, a.name);
+            const p = PERSONAS[a.persona_id||a.persona] || PERSONAS.master;
+            const sm = STATUS_META[a.status] || STATUS_META.idle;
+            return (
+              <div key={a.id} style={{ display:'flex', alignItems:'center', gap:8, padding:'6px 4px', fontSize:11.5, borderBottom:'1px solid oklch(0.92 0.005 85)' }}>
+                <StatusDot color={sm.color} size={6} pulse={a.status==='working'} />
+                <span style={{ flex:1, color:'oklch(0.30 0.01 260)', fontWeight:500, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{a.name}</span>
+                <span style={{ fontFamily:'"JetBrains Mono",monospace', fontSize:9, color:p.color }}>{p.name.split(' ')[0]}</span>
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ borderTop:'1px solid oklch(0.88 0.01 85)', padding:'12px 16px' }}>
+          {(() => {
+            // Show personas that have agents, dynamically
+            const usedPersonas = [...new Set(agents.map(a=>a.persona_id||a.persona))];
+            usedPersonas.forEach(pid => ensurePersona(pid));
+            const toShow = usedPersonas.length > 0 ? usedPersonas : Object.keys(PERSONAS).filter(k=>k!=='master');
+            return (
+              <>
+                <div style={{ fontSize:10, fontWeight:700, letterSpacing:1, color:'oklch(0.50 0.02 260)', marginBottom:7 }}>{t.personas} · {toShow.length}</div>
+                {toShow.map(pid => {
+                  const p = PERSONAS[pid] || PERSONAS.master;
+                  const count = agents.filter(a=>(a.persona_id||a.persona)===pid).length;
+                  const working = agents.filter(a=>(a.persona_id||a.persona)===pid && a.status==='working').length;
+                  return (
+                    <div key={pid} style={{ display:'flex', alignItems:'center', gap:8, padding:'5px 0', fontSize:11.5 }}>
+                      <div style={{ width:20, height:20, borderRadius:'50%', background:p.bg, border:`1px solid ${p.soft}`, display:'flex', alignItems:'center', justifyContent:'center', overflow:'hidden' }}>
+                        <PixelCritter persona={p} size={14} />
+                      </div>
+                      <span style={{ flex:1, color:'oklch(0.30 0.01 260)', fontWeight:500, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{p.name}</span>
+                      <span style={{ fontFamily:'"JetBrains Mono",monospace', fontSize:10, color:'oklch(0.55 0.02 260)' }}>{working}/{count}</span>
+                    </div>
+                  );
+                })}
+              </>
+            );
+          })()}
+        </div>
+      </aside>
+
+      {/* main */}
+      <main style={{ minWidth:0 }}>
+        <Header agents={agents} t={t} onToggleLang={toggle} />
+
+        {/* Master */}
+        {agents.length > 0 && (
+          <>
+            <div style={{ padding:'22px 28px 10px', display:'flex', alignItems:'baseline', gap:12 }}>
+              <div style={{ fontFamily:'"JetBrains Mono",monospace', fontSize:9.5, fontWeight:700, letterSpacing:1.2, color:'oklch(0.55 0.02 260)' }}>M0 · {t.orchestrator}</div>
+              <div style={{ fontFamily:'"Instrument Serif",Georgia,serif', fontSize:24, lineHeight:1, letterSpacing:-0.4, color:'oklch(0.18 0.015 260)' }}>{t.master}</div>
+            </div>
+            <div style={{ padding:'0 28px 16px' }}>
+              <MasterPanel agents={agents} t={t} />
+            </div>
+          </>
+        )}
+
+        {/* Agents */}
+        <div style={{ padding:'22px 28px 10px', display:'flex', alignItems:'baseline', gap:12 }}>
+          <div style={{ fontFamily:'"JetBrains Mono",monospace', fontSize:9.5, fontWeight:700, letterSpacing:1.2, color:'oklch(0.55 0.02 260)' }}>{agents.length} AGENTS</div>
+          <div style={{ fontFamily:'"Instrument Serif",Georgia,serif', fontSize:24, lineHeight:1, letterSpacing:-0.4, color:'oklch(0.18 0.015 260)' }}>{t.agents}</div>
+        </div>
+
+        <div style={{ padding:'0 28px 32px', display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(340px, 1fr))', gap:16 }}>
+          <Composer onSpawn={handleSpawn} t={t} lang={lang} />
+          {agents.length === 0 && <EmptyState t={t} />}
+          {agents.map(a => <AgentCard key={a.id} agent={a} t={t} />)}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

@@ -1,0 +1,625 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<title>Atelier — Login</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  html, body { margin: 0; padding: 0; min-height: 100vh;
+    background: oklch(0.975 0.012 80);
+    font-family: "Inter", system-ui, sans-serif;
+    color: oklch(0.22 0.015 260);
+  }
+  * { box-sizing: border-box; }
+  @keyframes shimmer { 0%{transform:translateX(-100%)}100%{transform:translateX(400%)} }
+  @keyframes dotPulse { 0%{transform:scale(0.8); opacity:0.7}
+                        70%{transform:scale(2.2); opacity:0}
+                        100%{transform:scale(2.2); opacity:0} }
+  @keyframes softPulse { 0%,100%{opacity:1}50%{opacity:0.55} }
+  @keyframes gradientShift { 0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%} }
+  @keyframes fadeUp { 0%{opacity:0;transform:translateY(4px)}100%{opacity:1;transform:translateY(0)} }
+  @keyframes blink { 0%,49%{opacity:1}50%,100%{opacity:0} }
+  @keyframes wander {
+    0%   { transform: translate(0, 0) rotate(0deg); }
+    25%  { transform: translate(4px, -2px) rotate(-3deg); }
+    50%  { transform: translate(-2px, 3px) rotate(2deg); }
+    75%  { transform: translate(3px, 1px) rotate(-1deg); }
+    100% { transform: translate(0, 0) rotate(0deg); }
+  }
+  ::selection { background: oklch(0.85 0.15 85); color: #000; }
+  .drag-region { -webkit-app-region: drag; }
+  .drag-region button, .drag-region input, .drag-region a,
+  .drag-region textarea, .drag-region select { -webkit-app-region: no-drag; }
+  .win-titlebar { display: flex; align-items: center; height: 32px; background: oklch(0.965 0.01 85); -webkit-app-region: drag; padding: 0 4px; }
+  .win-titlebar-btn { -webkit-app-region: no-drag; width: 46px; height: 32px; border: none; background: transparent; color: oklch(0.35 0.01 260); font-size: 11px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+  .win-titlebar-btn:hover { background: oklch(0.90 0.01 260); }
+  .win-titlebar-btn.close:hover { background: oklch(0.55 0.22 25); color: #fff; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="web-bridge.js"></script>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" crossorigin="anonymous"></script>
+<script src="i18n.js"></script>
+
+<script type="text/babel">
+// 3 persona pixel critters
+const PERSONAS = [
+  {
+    name: 'Polyglot Dev',
+    color: 'oklch(0.55 0.17 235)', ink: 'oklch(0.32 0.12 235)',
+    grid: [
+      '............',
+      '..BBBBBBBB..',
+      '.BBBBBBBBBB.',
+      '.BBEBBBBEBB.',
+      '.BBEBBBBEBB.',
+      '.BBBBBBBBBB.',
+      '..BBBBBBBB..',
+      '..B.BBBB.B..',
+      '..B.BBBB.B..',
+      '..B......B..',
+      '............',
+    ],
+  },
+  {
+    name: 'UI/UX Designer',
+    color: 'oklch(0.64 0.17 340)', ink: 'oklch(0.35 0.13 340)',
+    grid: [
+      '............',
+      '....BBBB....',
+      '..BBBBBBBB..',
+      '.BBBBEEBBB..',
+      '.BBBBEEBBB..',
+      '.BBBBBBBBBB.',
+      '..BBBBBBBB..',
+      '...BB..BB...',
+      '..BBB..BBB..',
+      '..BB....BB..',
+      '............',
+    ],
+  },
+  {
+    name: 'Labor Consultant',
+    color: 'oklch(0.60 0.15 65)', ink: 'oklch(0.38 0.11 60)',
+    grid: [
+      '............',
+      '..BBBBBBBB..',
+      '.BBBBBBBBBB.',
+      '.BBEBBBBBEB.',
+      '.BBEBBBBBEB.',
+      '.BBBBBBBBBB.',
+      '.BBBBBBBBBB.',
+      '..BBBBBBBB..',
+      '..BB....BB..',
+      '..BB....BB..',
+      '............',
+    ],
+  },
+];
+
+function PixelCritter({ color, ink, size = 44, grid }) {
+  const GRID = grid || [
+    '............',
+    '...BBBBBB...',
+    '..BBBBBBBB..',
+    '.BBEEBBEEBB.',
+    '.BBEEBBEEBB.',
+    '.BBBBBBBBBB.',
+    '.BBBBBBBBBB.',
+    '.BBBBBBBBBB.',
+    '.BB..BB..BB.',
+    '.BB..BB..BB.',
+    '............',
+  ];
+  const cell = size / 12;
+  const cells = [];
+  GRID.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const ch = row[x];
+      if (ch === 'B') cells.push(<rect key={`${x}-${y}`} x={x*cell} y={y*cell} width={cell+0.4} height={cell+0.4} fill={color} />);
+      else if (ch === 'E') cells.push(<rect key={`${x}-${y}`} x={x*cell} y={y*cell} width={cell+0.4} height={cell+0.4} fill={ink} />);
+    }
+  });
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" aria-hidden>
+      {cells}
+    </svg>
+  );
+}
+
+function Cursor({ color = 'currentColor', w = 9, h = 14 }) {
+  return <span style={{
+    display: 'inline-block', width: w, height: h,
+    background: color, verticalAlign: 'text-bottom',
+    marginLeft: 2,
+    animation: 'blink 1.05s steps(1,end) infinite',
+  }} aria-hidden />;
+}
+
+function Typed({ text, speed = 24, onDone, color = 'oklch(0.92 0.008 260)' }) {
+  const [n, setN] = React.useState(0);
+  React.useEffect(() => {
+    if (n < text.length) {
+      const id = setTimeout(() => setN(n + 1), speed + Math.random() * 20);
+      return () => clearTimeout(id);
+    } else if (onDone) onDone();
+  }, [n, text, speed, onDone]);
+  return <span style={{ color }}>{text.slice(0, n)}</span>;
+}
+
+function TerminalLine({ children, delay = 0, kind = 'out' }) {
+  const [show, setShow] = React.useState(delay === 0);
+  React.useEffect(() => {
+    if (delay > 0) {
+      const id = setTimeout(() => setShow(true), delay);
+      return () => clearTimeout(id);
+    }
+  }, [delay]);
+  if (!show) return null;
+  const palette = {
+    prompt: 'oklch(0.85 0.14 85)',
+    out:    'oklch(0.92 0.008 260)',
+    dim:    'oklch(0.65 0.015 260)',
+    ok:     'oklch(0.80 0.14 145)',
+    warn:   'oklch(0.82 0.14 80)',
+    err:    'oklch(0.75 0.18 25)',
+    link:   'oklch(0.80 0.12 235)',
+  };
+  return (
+    <div style={{
+      display: 'flex', gap: 8,
+      fontFamily: '"JetBrains Mono", monospace',
+      fontSize: 13, lineHeight: 1.55,
+      color: palette[kind], animation: 'fadeUp 160ms ease-out',
+    }}>{children}</div>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────
+// CLI Terminal — real claude CLI integration
+// ──────────────────────────────────────────────────────────────
+function CliTerminal({ stage, cliInfo, authInfo, onCheck, onLogin, loginProgress, t }) {
+  const [lines, setLines] = React.useState([]);
+  const [busy, setBusy] = React.useState(false);
+
+  React.useEffect(() => {
+    const l = [];
+    l.push({ kind: 'dim', text: t.terminalChecking });
+    l.push({ kind: 'dim', text: '─'.repeat(52) });
+
+    if (cliInfo.installed) {
+      l.push({ kind: 'ok', text: `${t.cliDetected}: ${cliInfo.version}` });
+    } else if (cliInfo.version !== undefined) {
+      l.push({ kind: 'err', text: t.cliNotFound });
+    }
+
+    if (stage === 'checking') {
+      l.push({ kind: 'dim', text: t.checkingAuthentication });
+    } else if (stage === 'logging-in') {
+      l.push({ kind: 'out', text: '' });
+      l.push({ kind: 'warn', text: '$ claude login' });
+      l.push({ kind: 'dim', text: '◦ 브라우저가 열립니다. 로그인을 완료해 주세요...' });
+    } else if (stage === 'authed') {
+      l.push({ kind: 'ok', text: `${t.authenticated} — ${authInfo.account || 'Claude Max'}` });
+      l.push({ kind: 'dim', text: t.sessionPath });
+      l.push({ kind: 'out', text: '' });
+      l.push({ kind: 'prompt', text: '$ atelier start' });
+      l.push({ kind: 'ok', text: t.workersReady });
+    } else if (stage === 'idle' && cliInfo.installed) {
+      l.push({ kind: 'warn', text: t.notAuthenticated });
+    }
+
+    // Append login progress lines
+    if (loginProgress.length > 0) {
+      loginProgress.forEach(p => l.push({ kind: 'dim', text: `  ${p}` }));
+    }
+
+    setLines(l);
+  }, [stage, cliInfo, authInfo, loginProgress]);
+
+  const handleCheck = async () => {
+    setBusy(true);
+    await onCheck();
+    setBusy(false);
+  };
+
+  const handleLogin = async () => {
+    setBusy(true);
+    await onLogin();
+    setBusy(false);
+  };
+
+  return (
+    <div style={{
+      background: 'oklch(0.15 0.013 260)',
+      border: '1px solid oklch(0.26 0.015 260)',
+      borderRadius: 14, overflow: 'hidden',
+      boxShadow: '0 30px 80px -30px oklch(0.12 0.01 260 / 0.6), 0 2px 0 oklch(0.97 0.01 85) inset',
+    }}>
+      <div style={{
+        display: 'flex', alignItems: 'center', gap: 8,
+        padding: '10px 14px',
+        borderBottom: '1px solid oklch(0.24 0.015 260)',
+        background: 'oklch(0.18 0.013 260)',
+      }}>
+        <span style={{ width: 11, height: 11, borderRadius: '50%', background: 'oklch(0.62 0.18 25)' }} />
+        <span style={{ width: 11, height: 11, borderRadius: '50%', background: 'oklch(0.80 0.15 85)' }} />
+        <span style={{ width: 11, height: 11, borderRadius: '50%', background: 'oklch(0.65 0.14 145)' }} />
+        <span style={{
+          flex: 1, textAlign: 'center',
+          fontFamily: '"JetBrains Mono", monospace',
+          fontSize: 11, color: 'oklch(0.60 0.015 260)', letterSpacing: 0.5,
+        }}>atelier — auth</span>
+      </div>
+
+      <div style={{
+        padding: '16px 20px 20px', minHeight: 280,
+        fontFamily: '"JetBrains Mono", monospace',
+        fontSize: 13, lineHeight: 1.55,
+      }}>
+        {lines.map((l, i) => (
+          <TerminalLine key={i} kind={l.kind}>
+            {l.kind === 'prompt'
+              ? <><span style={{ color: 'oklch(0.85 0.14 85)' }}>$</span><span>{l.text.slice(1)}</span><Cursor color="oklch(0.85 0.14 85)" /></>
+              : <span>{l.text}</span>}
+          </TerminalLine>
+        ))}
+
+        {stage === 'checking' && (
+          <div style={{ marginTop: 12 }}>
+            <TerminalLine kind="dim">
+              <span>{t.verifyingApi}</span>
+              <Cursor color="oklch(0.65 0.015 260)" w={7} h={11} />
+            </TerminalLine>
+          </div>
+        )}
+
+        {stage === 'logging-in' && (
+          <div style={{ marginTop: 12 }}>
+            <TerminalLine kind="dim">
+              <span>⏳ 브라우저에서 로그인 대기 중...</span>
+              <Cursor color="oklch(0.65 0.015 260)" w={7} h={11} />
+            </TerminalLine>
+          </div>
+        )}
+
+        {stage === 'idle' && cliInfo.installed && (
+          <div style={{ marginTop: 18, display: 'flex', gap: 10 }}>
+            {/* Primary: Login via browser */}
+            <button onClick={handleLogin} disabled={busy} style={{
+              padding: '10px 20px',
+              background: busy ? 'oklch(0.40 0.05 85)' : 'oklch(0.85 0.14 85)',
+              border: 'none', borderRadius: 8,
+              fontFamily: '"JetBrains Mono", monospace',
+              fontSize: 13, fontWeight: 700, letterSpacing: 0.6,
+              color: 'oklch(0.18 0.015 260)', cursor: busy ? 'wait' : 'pointer',
+            }}>🌐 브라우저로 로그인</button>
+            {/* Secondary: Just re-check */}
+            <button onClick={handleCheck} disabled={busy} style={{
+              padding: '10px 16px',
+              background: 'transparent',
+              border: '1px solid oklch(0.32 0.015 260)', borderRadius: 8,
+              fontFamily: '"JetBrains Mono", monospace',
+              fontSize: 12.5, color: 'oklch(0.80 0.012 260)', cursor: busy ? 'wait' : 'pointer',
+            }}>이미 로그인됨? 확인</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Checklist({ items }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {items.map((it, i) => (
+        <div key={i} style={{
+          display: 'flex', alignItems: 'flex-start', gap: 10,
+          padding: '10px 12px', background: '#fff',
+          border: '1px solid oklch(0.90 0.01 80)', borderRadius: 10,
+        }}>
+          <div style={{
+            width: 22, height: 22, borderRadius: '50%',
+            background: it.done ? 'oklch(0.60 0.15 145)' : 'oklch(0.94 0.01 80)',
+            color: it.done ? '#fff' : 'oklch(0.55 0.02 260)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontSize: 12, fontWeight: 700, flexShrink: 0, marginTop: 1,
+          }}>{it.done ? '✓' : i + 1}</div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.35, color: 'oklch(0.20 0.01 260)' }}>{it.title}</div>
+            <div style={{ fontSize: 11.5, color: 'oklch(0.50 0.02 260)', fontFamily: '"JetBrains Mono", monospace', marginTop: 2, wordBreak: 'keep-all' }}>{it.sub}</div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────
+// Login Page
+// ──────────────────────────────────────────────────────────────
+function WindowsTitleBar() {
+  const [show, setShow] = React.useState(false);
+  React.useEffect(() => {
+    if (window.atelier) {
+      window.atelier.getPlatform().then(p => setShow(p !== 'darwin'));
+    }
+  }, []);
+  if (!show) return null;
+  return (
+    <div className="win-titlebar">
+      <div style={{ flex: 1, fontSize: 12, fontWeight: 600, color: 'oklch(0.40 0.02 260)', paddingLeft: 8 }}>Atelier</div>
+      <button className="win-titlebar-btn" onClick={() => window.atelier.windowMinimize()}>&#x2500;</button>
+      <button className="win-titlebar-btn" onClick={() => window.atelier.windowMaximize()}>&#x25A1;</button>
+      <button className="win-titlebar-btn close" onClick={() => window.atelier.windowClose()}>&#x2715;</button>
+    </div>
+  );
+}
+
+function LangToggle({ t, toggle }) {
+  return (
+    <button onClick={toggle} style={{ padding:'6px 10px', background:'transparent', border:'1px solid oklch(0.85 0.01 80)', borderRadius:6, fontSize:11, fontFamily:'"JetBrains Mono",monospace', color:'oklch(0.50 0.02 260)', cursor:'pointer' }}>{t.langToggle}</button>
+  );
+}
+
+function LoginPage() {
+  const { lang, t, toggle } = useLang();
+  const [stage, setStage] = React.useState('checking'); // checking | idle | logging-in | authed
+  const [cliInfo, setCliInfo] = React.useState({ installed: false });
+  const [authInfo, setAuthInfo] = React.useState({});
+  const [loginProgress, setLoginProgress] = React.useState([]);
+
+  // Auto-check on mount
+  React.useEffect(() => {
+    runChecks();
+  }, []);
+
+  // Listen for login progress
+  React.useEffect(() => {
+    if (!window.atelier) return;
+    const unsub = window.atelier.onLoginProgress((msg) => {
+      if (msg) setLoginProgress(prev => [...prev, msg].slice(-5));
+    });
+    return unsub;
+  }, []);
+
+  async function runChecks() {
+    setStage('checking');
+
+    if (!window.atelier) {
+      setCliInfo({ installed: false });
+      setStage('idle');
+      return;
+    }
+
+    const cli = await window.atelier.checkCli();
+    setCliInfo(cli);
+
+    if (!cli.installed) {
+      setStage('idle');
+      return;
+    }
+
+    const auth = await window.atelier.checkAuth();
+    setAuthInfo(auth);
+
+    if (auth.authenticated) {
+      setStage('authed');
+    } else {
+      setStage('idle');
+    }
+  }
+
+  async function handleLogin() {
+    if (!window.atelier) return;
+    setStage('logging-in');
+    setLoginProgress([]);
+
+    const result = await window.atelier.login();
+
+    if (result.success) {
+      // Re-check to get account info
+      const auth = await window.atelier.checkAuth();
+      setAuthInfo(auth);
+      setStage('authed');
+    } else {
+      setStage('idle');
+    }
+  }
+
+  const stageLabel = {
+    'checking': t.checking,
+    'logging-in': '🌐 로그인 중...',
+    'idle': t.notVerified,
+    'authed': `✓ ${authInfo.account || t.verified}`,
+  };
+
+  const items = [
+    { title: t.claudeCli, sub: cliInfo.installed ? `✓ ${cliInfo.version || t.detected}` : `✗ ${t.notFound}`, done: cliInfo.installed },
+    { title: t.atelierInstalled, sub: '✓ v0.1.0', done: true },
+    { title: t.authentication, sub: stageLabel[stage] || t.notVerified, done: stage === 'authed' },
+    { title: t.workspaceConnected, sub: stage === 'authed' ? '✓ ~/atelier' : t.waitingForAuth, done: stage === 'authed' },
+  ];
+
+  return (
+    <>
+    <WindowsTitleBar />
+    <div style={{
+      minHeight: '100vh',
+      background: `
+        radial-gradient(ellipse at 15% 10%, oklch(0.96 0.04 340) 0%, transparent 55%),
+        radial-gradient(ellipse at 85% 95%, oklch(0.95 0.05 65) 0%, transparent 60%),
+        oklch(0.975 0.012 80)
+      `,
+      display: 'flex', flexDirection: 'column',
+      padding: '28px 40px 40px',
+    }}>
+      {/* top nav */}
+      <header className="drag-region" style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        marginBottom: 40, paddingTop: 8, paddingLeft: 80,
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{
+            width: 34, height: 34, borderRadius: 10,
+            background: 'oklch(0.22 0.015 260)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}>
+            <PixelCritter color="oklch(0.85 0.14 85)" ink="oklch(0.18 0.015 260)" size={22} />
+          </div>
+          <div style={{
+            fontFamily: '"Instrument Serif", Georgia, serif',
+            fontSize: 26, lineHeight: 1, color: 'oklch(0.18 0.015 260)',
+          }}>Atelier<span style={{ color: 'oklch(0.64 0.17 340)' }}>.</span></div>
+          <div style={{
+            fontFamily: '"JetBrains Mono", monospace',
+            fontSize: 10.5, color: 'oklch(0.50 0.02 260)',
+            marginLeft: 8, paddingLeft: 10,
+            borderLeft: '1px solid oklch(0.85 0.01 80)',
+          }}>v0.3.8 {'·'} Claude CLI wrapper</div>
+        </div>
+        <div style={{
+          fontFamily: '"JetBrains Mono", monospace',
+          fontSize: 10.5, color: 'oklch(0.55 0.02 260)',
+        }}>
+          <a href="#" style={{ color: 'oklch(0.45 0.02 260)', textDecoration: 'none', marginRight: 18 }}>docs</a>
+          <a href="#" style={{ color: 'oklch(0.45 0.02 260)', textDecoration: 'none', marginRight: 18 }}>github</a>
+          <LangToggle t={t} toggle={toggle} />
+        </div>
+      </header>
+
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: 'minmax(0, 1.05fr) minmax(0, 1fr)',
+        gap: 48, alignItems: 'center', flex: 1,
+        maxWidth: 1280, margin: '0 auto', width: '100%',
+      }}>
+        {/* left — copy + critters + checklist */}
+        <div>
+          <div style={{
+            fontFamily: '"JetBrains Mono", monospace',
+            fontSize: 10.5, fontWeight: 700, letterSpacing: 1.2,
+            color: 'oklch(0.55 0.02 260)', marginBottom: 14,
+          }}>{t.step01}</div>
+
+          <h1 style={{
+            fontFamily: '"Instrument Serif", Georgia, serif',
+            fontSize: 'clamp(36px, 4.2vw, 58px)', lineHeight: 1.1, letterSpacing: -1.2,
+            color: 'oklch(0.15 0.015 260)',
+            margin: 0, marginBottom: 22,
+            textWrap: 'pretty', wordBreak: 'keep-all',
+          }}>
+            {t.loginTitle.split('\n').map((line,i) => <React.Fragment key={i}>{i>0&&<br/>}{line}</React.Fragment>)}<span style={{ color: 'oklch(0.64 0.17 340)' }}>.</span>
+          </h1>
+
+          <p style={{
+            fontSize: 15, lineHeight: 1.6, color: 'oklch(0.35 0.015 260)',
+            maxWidth: 520, margin: 0, marginBottom: 28,
+            textWrap: 'pretty', wordBreak: 'keep-all',
+          }}>
+            {t.loginDesc}
+          </p>
+
+          {/* hovering critters with labels */}
+          <div style={{
+            display: 'flex', gap: 28, marginBottom: 28,
+            alignItems: 'center',
+          }}>
+            {PERSONAS.map((p, i) => (
+              <div key={i} style={{
+                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
+              }}>
+                <div style={{
+                  animation: `wander ${3 + i * 0.35}s ease-in-out infinite`,
+                  animationDelay: `${i * 0.2}s`,
+                }}>
+                  <PixelCritter color={p.color} ink={p.ink} size={56} grid={p.grid} />
+                </div>
+                <div style={{
+                  fontFamily: '"JetBrains Mono", monospace',
+                  fontSize: 9.5, fontWeight: 600, letterSpacing: 0.4,
+                  color: p.color, textAlign: 'center', whiteSpace: 'nowrap',
+                }}>{p.name}</div>
+              </div>
+            ))}
+          </div>
+
+          <Checklist items={items} />
+        </div>
+
+        {/* right — terminal */}
+        <div>
+          <CliTerminal stage={stage} cliInfo={cliInfo} authInfo={authInfo} onCheck={runChecks} onLogin={handleLogin} loginProgress={loginProgress} t={t} />
+
+          {stage === 'authed' && (
+            <div style={{
+              marginTop: 18,
+              display: 'flex', alignItems: 'center', gap: 12,
+              padding: '14px 18px', background: '#fff',
+              border: '1.5px solid oklch(0.85 0.10 145)',
+              borderRadius: 12, animation: 'fadeUp 300ms ease-out',
+            }}>
+              <div style={{
+                width: 30, height: 30, borderRadius: '50%',
+                background: 'oklch(0.60 0.15 145)', color: '#fff',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontSize: 14, fontWeight: 700,
+              }}>{'✓'}</div>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 600, color: 'oklch(0.20 0.01 260)' }}>
+                  {t.authComplete} — {authInfo.account || 'Claude Max'}
+                </div>
+                <div style={{ fontSize: 11.5, color: 'oklch(0.50 0.02 260)',
+                              fontFamily: '"JetBrains Mono", monospace', marginTop: 2 }}>
+                  {t.sessionLocal} {'·'} ~/.claude/
+                </div>
+              </div>
+              <a href="#" onClick={(e) => { e.preventDefault(); if (window.atelier) { window.atelier.getPersonas().then(() => { window.location.href = 'index.html'; }); } else { window.location.href = 'index.html'; } }} style={{
+                padding: '10px 18px',
+                background: 'oklch(0.22 0.015 260)', color: '#fff',
+                border: 'none', borderRadius: 999,
+                fontSize: 12.5, fontWeight: 600, letterSpacing: 0.3,
+                cursor: 'pointer', textDecoration: 'none',
+              }}>{t.openStudio}</a>
+            </div>
+          )}
+
+          <div style={{
+            marginTop: 20,
+            display: 'flex', gap: 22,
+            fontFamily: '"JetBrains Mono", monospace',
+            fontSize: 10.5, color: 'oklch(0.55 0.02 260)',
+            flexWrap: 'wrap',
+          }}>
+            <div><span style={{ color: 'oklch(0.65 0.14 145)' }}>{'●'}</span> {t.tokenLocal}</div>
+            <div><span style={{ color: 'oklch(0.65 0.14 145)' }}>{'●'}</span> {t.noRelay}</div>
+            <div><span style={{ color: 'oklch(0.65 0.14 145)' }}>{'●'}</span> {t.logoutAnytime}</div>
+          </div>
+        </div>
+      </div>
+
+      <footer style={{
+        marginTop: 40,
+        display: 'flex', justifyContent: 'space-between',
+        fontFamily: '"JetBrains Mono", monospace',
+        fontSize: 10.5, color: 'oklch(0.55 0.02 260)',
+      }}>
+        <span>{'©'} Atelier 2026</span>
+        <span>{t.troubleshooting} <a href="#" style={{ color: 'oklch(0.45 0.02 260)' }}>troubleshooting/login</a></span>
+      </footer>
+    </div>
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<LoginPage />);
+</script>
+</body>
+</html>

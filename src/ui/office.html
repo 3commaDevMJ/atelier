@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<title>Atelier — Office</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
+<style>
+  html, body { margin:0; padding:0; background:#1a1520; overflow:hidden; height:100vh; }
+  * { box-sizing:border-box; }
+  @keyframes bobble { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-2px)} }
+  @keyframes typing { 0%,100%{transform:translateY(0)} 25%{transform:translateY(-1px)} 75%{transform:translateY(1px)} }
+  @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-3px)} 75%{transform:translateX(3px)} }
+  @keyframes bubblePop { 0%{opacity:0;transform:scale(0.5)} 100%{opacity:1;transform:scale(1)} }
+  @keyframes fadeIn { 0%{opacity:0} 100%{opacity:1} }
+  @keyframes walkRight { 0%{transform:scaleX(1) translateY(0)} 25%{transform:scaleX(1) translateY(-2px)} 50%{transform:scaleX(1) translateY(0)} 75%{transform:scaleX(1) translateY(-2px)} }
+  @keyframes walkLeft { 0%{transform:scaleX(-1) translateY(0)} 25%{transform:scaleX(-1) translateY(-2px)} 50%{transform:scaleX(-1) translateY(0)} 75%{transform:scaleX(-1) translateY(-2px)} }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="web-bridge.js"></script>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" crossorigin="anonymous"></script>
+<script src="critter-animation.js"></script>
+
+<script type="text/babel">
+// ── Color from string ───────────────────────────────────────
+function hue(s) { let h=0; for(let i=0;i<s.length;i++) h=((h<<5)-h+s.charCodeAt(i))|0; return Math.abs(h)%360; }
+
+// ── Pixel Critter ───────────────────────────────────────────
+function Critter({ grid, color, ink, size=40 }) {
+  const cell = size/12, cells = [];
+  (grid||[]).forEach((row,y) => { for(let x=0;x<row.length;x++) {
+    const ch=row[x];
+    if(ch==='B') cells.push(<rect key={`${x}${y}`} x={x*cell} y={y*cell} width={cell+.4} height={cell+.4} fill={color}/>);
+    else if(ch==='E') cells.push(<rect key={`${x}${y}`} x={x*cell} y={y*cell} width={cell+.4} height={cell+.4} fill={ink}/>);
+    else if(ch==='T') cells.push(<rect key={`${x}${y}`} x={x*cell} y={y*cell} width={cell+.4} height={cell+.4} fill="#F4C8B0"/>);
+  }});
+  return <svg width={size} height={size*11/12} viewBox={`0 0 ${size} ${size*11/12}`} shapeRendering="crispEdges">{cells}</svg>;
+}
+
+// ── Desk (pixel art) ────────────────────────────────────────
+function Desk({ x, y }) {
+  return (
+    <div style={{ position:'absolute', left:x-25, top:y+20, width:50, height:24 }}>
+      <svg width="50" height="24" viewBox="0 0 50 24" shapeRendering="crispEdges">
+        {/* desk top */}
+        <rect x="0" y="0" width="50" height="6" fill="#8B6B4A" rx="1"/>
+        <rect x="1" y="1" width="48" height="4" fill="#A0804F"/>
+        {/* legs */}
+        <rect x="4" y="6" width="4" height="18" fill="#6B5235"/>
+        <rect x="42" y="6" width="4" height="18" fill="#6B5235"/>
+        {/* monitor */}
+        <rect x="18" y="-14" width="14" height="12" fill="#333845" rx="1"/>
+        <rect x="19" y="-13" width="12" height="9" fill="#4A6B8A"/>
+        <rect x="23" y="-2" width="4" height="2" fill="#555"/>
+      </svg>
+    </div>
+  );
+}
+
+// ── Thought Bubble ──────────────────────────────────────────
+function Bubble({ text, kind }) {
+  if (!text) return null;
+  const colors = {
+    thinking:'#6B7B9B', coding:'#5B8BA0', reading:'#5B9B6B', tool:'#8B6BA0',
+    error:'#C0604A', stream:'#A08B5B', idle:'#555',
+  };
+  return (
+    <div style={{
+      position:'absolute', top:-30, left:'50%', transform:'translateX(-50%)',
+      background: colors[kind]||'#555', color:'#fff', fontSize:8,
+      fontFamily:'"JetBrains Mono",monospace', padding:'3px 7px',
+      borderRadius:6, whiteSpace:'nowrap', maxWidth:120,
+      overflow:'hidden', textOverflow:'ellipsis',
+      animation:'bubblePop 200ms ease-out',
+      pointerEvents:'none',
+    }}>
+      {text}
+      <div style={{ position:'absolute', bottom:-4, left:'50%', marginLeft:-3, width:0, height:0, borderLeft:'4px solid transparent', borderRight:'4px solid transparent', borderTop:`4px solid ${colors[kind]||'#555'}` }}/>
+    </div>
+  );
+}
+
+// ── Floor tiles ─────────────────────────────────────────────
+function Floor({ width, height }) {
+  const tiles = [];
+  const tileSize = 40;
+  for (let y=0; y<height; y+=tileSize) {
+    for (let x=0; x<width; x+=tileSize) {
+      const odd = ((x/tileSize)+(y/tileSize))%2;
+      tiles.push(<rect key={`${x}${y}`} x={x} y={y} width={tileSize} height={tileSize} fill={odd ? '#22202A' : '#252330'}/>);
+    }
+  }
+  return <svg width={width} height={height} style={{ position:'absolute', top:0, left:0 }}>{tiles}</svg>;
+}
+
+// ── Worker (one critter in the office) ──────────────────────
+function Worker({ session, deskPos, isIdle }) {
+  const [state, setState] = React.useState(isIdle ? 'idle' : 'idle');
+  const [frameIdx, setFrameIdx] = React.useState(Math.floor(Math.random()*100));
+  const [bubble, setBubble] = React.useState('');
+  const idleTimer = React.useRef(null);
+
+  const h = hue(session.id);
+  const color = `oklch(0.65 0.16 ${h})`;
+  const ink = `oklch(0.28 0.10 ${h})`;
+  const name = session.projectName || session.id.slice(0,6);
+
+  // Listen for activity
+  React.useEffect(() => {
+    if (!window.atelier) return;
+    const u = window.atelier.onClaudeActivity((d) => {
+      if (d.sessionId !== session.id) return;
+      const map = { bash:'tool', read:'reading', edit:'coding', write:'coding', grep:'reading', glob:'reading' };
+      const newState = map[d.kind] || (d.kind==='user'?'thinking': d.kind==='stream'?'stream':'coding');
+      setState(newState);
+      setBubble((d.text||d.kind).slice(0,30));
+
+      clearTimeout(idleTimer.current);
+      idleTimer.current = setTimeout(() => { setState('idle'); setBubble(''); }, 6000);
+    });
+    return u;
+  }, [session.id]);
+
+  // Frame animation
+  React.useEffect(() => {
+    const frames = CRITTER_FRAMES[state] || CRITTER_FRAMES.idle;
+    const dur = frames[frameIdx % frames.length].dur;
+    const t = setTimeout(() => setFrameIdx(i => i+1), dur);
+    return () => clearTimeout(t);
+  }, [state, frameIdx]);
+
+  const frames = CRITTER_FRAMES[state] || CRITTER_FRAMES.idle;
+  const grid = frames[frameIdx % frames.length].grid;
+
+  const isWorking = state !== 'idle';
+  const animStyle =
+    state === 'coding' ? 'typing 0.3s ease-in-out infinite'
+    : state === 'error' ? 'shake 0.15s ease-in-out infinite'
+    : state === 'idle' ? 'bobble 2.5s ease-in-out infinite'
+    : 'none';
+
+  return (
+    <div style={{
+      position:'absolute',
+      left: deskPos.x - 20,
+      top: deskPos.y - 36,
+      zIndex: Math.round(deskPos.y),
+    }}>
+      <div style={{ position:'relative', display:'flex', flexDirection:'column', alignItems:'center' }}>
+        <Bubble text={bubble} kind={state} />
+        <div style={{ animation: animStyle, transformOrigin:'center bottom' }}>
+          <Critter grid={grid} color={isIdle ? `oklch(0.40 0.06 ${h})` : color} ink={isIdle ? `oklch(0.22 0.04 ${h})` : ink} size={40} />
+        </div>
+        <div style={{
+          fontSize:7, fontFamily:'"JetBrains Mono",monospace', fontWeight:700,
+          color: `oklch(${isIdle?0.40:0.70} 0.10 ${h})`, marginTop:2, textAlign:'center',
+          whiteSpace:'nowrap', letterSpacing:0.3,
+        }}>{name}</div>
+      </div>
+    </div>
+  );
+}
+
+// ── Lounge furniture ─────────────────────────────────────────
+function Couch({ x, y }) {
+  return (
+    <svg style={{ position:'absolute', left:x-20, top:y+20 }} width="44" height="20" viewBox="0 0 44 20" shapeRendering="crispEdges">
+      <rect x="0" y="4" width="44" height="12" fill="#4A3A5A" rx="2"/>
+      <rect x="2" y="6" width="40" height="8" fill="#5A4A6A"/>
+      <rect x="0" y="0" width="6" height="16" fill="#4A3A5A" rx="1"/>
+      <rect x="38" y="0" width="6" height="16" fill="#4A3A5A" rx="1"/>
+    </svg>
+  );
+}
+
+function Plant({ x, y }) {
+  return (
+    <svg style={{ position:'absolute', left:x-8, top:y-8 }} width="16" height="28" viewBox="0 0 16 28" shapeRendering="crispEdges">
+      <rect x="5" y="18" width="6" height="10" fill="#6B5235"/>
+      <rect x="3" y="4" width="10" height="16" fill="#3A7A4A" rx="1"/>
+      <rect x="5" y="0" width="6" height="8" fill="#4A9A5A" rx="1"/>
+      <rect x="1" y="8" width="4" height="6" fill="#3A7A4A" rx="1"/>
+      <rect x="11" y="6" width="4" height="6" fill="#4A9A5A" rx="1"/>
+    </svg>
+  );
+}
+
+// ── Office Scene ────────────────────────────────────────────
+function Office() {
+  const [sessions, setSessions] = React.useState({ procs:[], sessions:[] });
+  const [dims, setDims] = React.useState({ w: window.innerWidth, h: window.innerHeight });
+
+  React.useEffect(() => {
+    const onResize = () => setDims({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  React.useEffect(() => {
+    if (!window.atelier) return;
+    function poll() { window.atelier.getLiveSessions().then(setSessions); }
+    poll();
+    const id = setInterval(poll, 5000);
+    return () => clearInterval(id);
+  }, []);
+
+  const active = (sessions.sessions || []).filter(s => s.active);
+  const idle = (sessions.sessions || []).filter(s => !s.active);
+
+  // Work area: left 65% — desks in rows
+  const workDesks = React.useMemo(() => {
+    const areaW = dims.w * 0.62;
+    const cols = Math.max(2, Math.ceil(Math.sqrt(active.length)));
+    const spacingX = Math.min(140, areaW / (cols + 1));
+    const spacingY = 90;
+    const startX = spacingX;
+    const startY = 100;
+    return active.map((s, i) => ({
+      x: startX + (i % cols) * spacingX,
+      y: startY + Math.floor(i / cols) * spacingY,
+    }));
+  }, [active.length, dims]);
+
+  // Lounge area: right 35% — scattered couches
+  const loungeX = dims.w * 0.68;
+  const loungeDesks = React.useMemo(() => {
+    const areaW = dims.w * 0.28;
+    const cols = Math.max(2, Math.ceil(Math.sqrt(idle.length)));
+    const spacingX = Math.min(100, areaW / (cols + 1));
+    const spacingY = 70;
+    const startX = loungeX + spacingX * 0.5;
+    const startY = 120;
+    return idle.map((s, i) => ({
+      x: startX + (i % cols) * spacingX,
+      y: startY + Math.floor(i / cols) * spacingY,
+    }));
+  }, [idle.length, dims, loungeX]);
+
+  return (
+    <div style={{ position:'relative', width: dims.w, height: dims.h, overflow:'hidden' }}>
+      <Floor width={dims.w} height={dims.h} />
+
+      {/* Divider line */}
+      <div style={{ position:'absolute', left: loungeX - 20, top: 60, bottom: 20, width: 1, background: 'oklch(0.28 0.02 260)', zIndex: 1 }} />
+
+      {/* Title */}
+      <div style={{ position:'absolute', top:16, left:24, zIndex:999, display:'flex', alignItems:'baseline', gap:12 }}>
+        <div style={{ fontFamily:'"Instrument Serif",Georgia,serif', fontSize:28, color:'oklch(0.90 0.01 85)' }}>
+          Atelier<span style={{ color:'oklch(0.64 0.17 340)' }}>.</span> Office
+        </div>
+        <div style={{ fontFamily:'"JetBrains Mono",monospace', fontSize:11, color:'oklch(0.45 0.02 260)' }}>
+          {active.length} working · {idle.length} idle
+        </div>
+      </div>
+
+      {/* Work area label */}
+      <div style={{ position:'absolute', top:68, left:28, fontFamily:'"JetBrains Mono",monospace', fontSize:9, fontWeight:700, letterSpacing:1.5, color:'oklch(0.35 0.06 145)', zIndex:2 }}>
+        WORKSPACE
+      </div>
+
+      {/* Lounge label */}
+      <div style={{ position:'absolute', top:68, left: loungeX - 10, fontFamily:'"JetBrains Mono",monospace', fontSize:9, fontWeight:700, letterSpacing:1.5, color:'oklch(0.35 0.06 290)', zIndex:2 }}>
+        LOUNGE
+      </div>
+
+      {/* Work desks + workers */}
+      {workDesks.map((dp, i) => (
+        <React.Fragment key={`work-${active[i]?.id}`}>
+          <Desk x={dp.x} y={dp.y} />
+          <Worker session={active[i]} deskPos={dp} isIdle={false} />
+        </React.Fragment>
+      ))}
+
+      {/* Lounge furniture + idle workers */}
+      {loungeDesks.map((dp, i) => (
+        <React.Fragment key={`idle-${idle[i]?.id}`}>
+          <Couch x={dp.x} y={dp.y} />
+          <Worker session={idle[i]} deskPos={dp} isIdle={true} />
+        </React.Fragment>
+      ))}
+
+      {/* Lounge plants */}
+      <Plant x={loungeX + 10} y={100} />
+      <Plant x={dims.w - 30} y={160} />
+      {dims.h > 500 && <Plant x={loungeX + 10} y={dims.h - 80} />}
+
+      {/* Empty state */}
+      {active.length === 0 && idle.length === 0 && (
+        <div style={{ position:'absolute', top:'50%', left:'35%', transform:'translate(-50%,-50%)', textAlign:'center' }}>
+          <Critter grid={CRITTER_FRAMES.idle[0].grid} color="oklch(0.35 0.04 260)" ink="oklch(0.22 0.03 260)" size={60} />
+          <div style={{ fontSize:14, color:'oklch(0.45 0.02 260)', marginTop:12 }}>Office is empty</div>
+          <div style={{ fontSize:11, color:'oklch(0.35 0.02 260)', fontFamily:'"JetBrains Mono",monospace', marginTop:4 }}>Start a claude session in terminal</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<Office />);
+</script>
+</body>
+</html>

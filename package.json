@@ -1,0 +1,34 @@
+{
+  "name": "atelier",
+  "version": "0.1.0",
+  "description": "Your personal AI agent studio — powered by Claude CLI",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "web": "node src/web/server.js",
+    "dev": "NODE_ENV=development electron ."
+  },
+  "dependencies": {
+    "express": "^5.2.1",
+    "sql.js": "^1.12.0",
+    "uuid": "^11.1.0",
+    "ws": "^8.20.0"
+  },
+  "devDependencies": {
+    "electron": "^33.3.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.atelier.app",
+    "productName": "Atelier",
+    "mac": {
+      "target": "dir"
+    },
+    "win": {
+      "target": "dir"
+    },
+    "linux": {
+      "target": "dir"
+    }
+  }
+}
